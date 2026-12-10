@@ -17,7 +17,7 @@ There is no server. The app is a few static files; everything you enter (trip, k
 | Open-Meteo | Coordinates, for the weather | When the location changes |
 | Anthropic (Claude) | Your question, location, weather, crew notes and the trip spreadsheet | Only when you use Ask |
 
-Columns that look like passports, cards, passwords or account numbers are never sent to Claude. Confirmation numbers and costs aren't either, unless you turn that on in Setup. Setup → Privacy → "Erase everything" wipes the phone copy.
+Columns that look like passports, cards, passwords or account numbers are never sent to Claude. Confirmation numbers and money columns (costs, estimates, budgets) aren't either, unless you turn that on in Setup. Setup → Privacy → "Erase everything" wipes the phone copy.
 
 ## Set it up (about 20 minutes)
 
@@ -46,7 +46,7 @@ Open the site on your phone, then **Share → Add to Home Screen** (iPhone, Safa
 
 ### 4. Bring in your spreadsheet
 
-Any layout works. The app looks for columns like Date, Time, Activity/Plan, Location/Address/Hotel, City, Notes, Confirmation, Link and Cost. It skips title rows, fills blank dates from the row above, and reads ranges like `Dec 9–14` or Check-in/Check-out columns as stays. You can fix any column match under Setup → "Check how columns were read".
+Any layout works. The app looks for columns like Date, Time, Name/Activity, Type, Location/Address/Hotel, City, Notes, Confirmation, Link and Cost. It skips title rows, fills blank dates from the row above in an itinerary (not in a list of ideas), treats Google Maps links as a Map button, and reads ranges like `Dec 9–14` or Check-in/Check-out columns as stays. A calendar-style tab (days across the top, Morning/Lunch/Afternoon down the side, city and hotel in merged cells above the days) is read as a day-by-day plan. You can fix any column match under Setup → "Check how columns were read".
 
 - **Paste**: in the Google Sheets app, select the cells, copy, paste into Setup.
 - **File**: in Google Sheets, File → Download → **Microsoft Excel (.xlsx)** brings in every tab. CSV works for a single tab.
