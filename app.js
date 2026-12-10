@@ -610,6 +610,7 @@ function renderTrip() {
   if (st.tripTab === '__saved') { el.innerHTML = seg + savedHTML(true); return; }
   const tab = st.trip.tabs.find(t => t.name === st.tripTab), its = tabItems(tab).filter(i => i.title || i.extra.length);
   const now = new Date(), tk = dkey(now), dated = tab.roles.date >= 0 && its.some(i => i.date);
+  const near = !/book|reserv|confirm/i.test(tab.name); // a bookings list (flights, trains, hotels) gets no "Toddler stuff nearby" button
   let body = '';
   if (dated) {
     const groups = new Map(); its.forEach(i => { const k = i.date ? dkey(i.date) : 'zz'; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(i); });
@@ -620,12 +621,12 @@ function renderTrip() {
       if (past.includes(k) && !st.showPast) continue;
       const list = groups.get(k), d = list[0].date, n = d && firstDay ? Math.round((d - addDays(firstDay, 0)) / 864e5) + 1 : null;
       body += `<div class="day"><h2>${k === 'zz' ? 'No date' : esc(fmtDay(d))}</h2>${n ? `<span class="muted small">Day ${n}</span>` : ''}${k === tk ? '<span class="badge">Today</span>' : ''}${st.tkDays?.has(k) ? `<button class="chip" data-tkday="${k}">Tickets</button>` : ''}</div>`;
-      body += list.map(i => itemHTML(i, k < tk && k !== 'zz')).join('');
+      body += list.map(i => itemHTML(i, k < tk && k !== 'zz', near)).join('');
     }
-  } else body = `<div style="margin-top:8px">${its.map(i => itemHTML(i, false)).join('')}</div>`;
+  } else body = `<div style="margin-top:8px">${its.map(i => itemHTML(i, false, near)).join('')}</div>`;
   el.innerHTML = seg + (body || '<p class="muted">This tab is empty.</p>') + `<p class="small muted" style="margin-top:18px">From ${esc(st.trip.source)}, ${esc(new Date(st.trip.at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }))}. Columns look wrong? Fix them in Setup.</p>`;
 }
-function itemHTML(i, past) {
+function itemHTML(i, past, near = true) {
   const t = i.end ? `${fmtDay(i.date).replace(/^\w+, /, '')}–${fmtDay(i.end).replace(/^\w+, /, '')}` : '';
   return `<div class="it${past ? ' past' : ''}"><div class="tm">${esc(i.time || (isStay(i) ? 'Stay' : ''))}</div><div>
     ${i.kind && i.kind !== i.title ? `<div class="kd">${esc(i.kind)}</div>` : ''}<div class="tt">${esc(i.title)}</div>
@@ -634,7 +635,7 @@ function itemHTML(i, past) {
     ${i.notes ? `<div class="nt">${esc(i.notes)}</div>` : ''}
     ${i.extra.length ? `<div class="xf">${i.extra.map(([h, v]) => safeUrl(v) ? `<b>${esc(h)}:</b> <a href="${esc(v)}" target="_blank" rel="noopener">link</a>` : `<b>${esc(h)}:</b> ${esc(v)}`).join(' · ')}</div>` : ''}
     ${i.cost ? `<div class="xf"><b>Cost:</b> ${esc(i.cost)}</div>` : ''}
-    <div>${i.conf ? `<button class="chip" data-copy="${esc(i.conf)}">Conf. ${esc(i.conf)} · copy</button> ` : ''}${i.map ? `<a class="chip" href="${esc(i.map)}" target="_blank" rel="noopener">Map</a> ` : ''}${i.link && i.link !== i.map ? `<a class="chip" href="${esc(i.link)}" target="_blank" rel="noopener">Open link</a> ` : ''}${i.q ? `<button class="chip" data-gostop="${esc(i.q)}" data-label="${esc(i.title)}">Toddler stuff nearby</button>` : ''}</div>
+    <div>${i.conf ? `<button class="chip" data-copy="${esc(i.conf)}">Conf. ${esc(i.conf)} · copy</button> ` : ''}${i.map ? `<a class="chip" href="${esc(i.map)}" target="_blank" rel="noopener">Map</a> ` : ''}${i.link && i.link !== i.map ? `<a class="chip" href="${esc(i.link)}" target="_blank" rel="noopener">Open link</a> ` : ''}${i.q && near ? `<button class="chip" data-gostop="${esc(i.q)}" data-label="${esc(i.title)}">Toddler stuff nearby</button>` : ''}</div>
   </div></div>`;
 }
 function savedHTML(full) {
