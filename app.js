@@ -1,4 +1,4 @@
-// Little Legs: a private travel helper for families with toddlers.
+// ReidTravel: a private travel helper for families with toddlers.
 // Everything (trip data, keys, chat, saved places) lives in this browser's storage on your phone.
 // There is no server and no analytics. Network calls go only to: Google Maps/Places, Google Sheets
 // (if you turn on live sync), Open-Meteo (weather), and Anthropic (only when you use Ask).
@@ -499,13 +499,13 @@ function renderHints() {
   const w = st.weather, hot = w && (st.s.imperial ? w.temp >= 86 : w.temp >= 30);
   const rain = w && w.rain6 >= 50;
   $$('#cats .cat').forEach(b => { const c = CATS.find(x => x.id === b.dataset.cat); b.classList.toggle('hi', !!((rain && c.indoor) || (hot && c.hot))); });
-  $('#rainHint').innerHTML = rain ? `<p class="hint rain">Rain is likely in the next few hours (${esc(w.rain6)}%). Indoor ideas are outlined in yellow.</p>`
-    : hot ? `<p class="hint">It’s hot out (${esc(w.temp)}${esc(w.unit)}). Water play and shade are outlined in yellow.</p>` : '';
+  $('#rainHint').innerHTML = rain ? `<p class="hint rain">Rain is likely in the next few hours (${esc(w.rain6)}%). Indoor ideas are outlined in orange.</p>`
+    : hot ? `<p class="hint">It’s hot out (${esc(w.temp)}${esc(w.unit)}). Water play and shade are outlined in orange.</p>` : '';
 }
 function renderResults() {
   const head = $('#rhead'), box = $('#results'), cat = CATS.find(c => c.id === st.cat), mapEl = $('#map');
   const title = st.query ? `“${st.query}”` : cat?.label;
-  if (!title) { head.innerHTML = ''; mapEl.classList.remove('on'); box.innerHTML = st.center ? '' : `<div class="empty"><h3>Where are you?</h3>Tap the yellow location button, pick a stop from your trip, or type an address.</div>`; return; }
+  if (!title) { head.innerHTML = ''; mapEl.classList.remove('on'); box.innerHTML = st.center ? '' : `<div class="empty"><h3>Where are you?</h3>Tap the orange location button, pick a stop from your trip, or type an address.</div>`; return; }
   if (cat?.id === 'events') {
     head.innerHTML = ''; mapEl.classList.remove('on');
     const q = s => `https://www.google.com/search?q=${encodeURIComponent(s)}`;
@@ -520,7 +520,7 @@ function renderResults() {
     <div class="seg" style="flex:none"><button data-mode="list" class="${st.mode === 'list' ? 'on' : ''}">List</button><button data-mode="map" class="${st.mode === 'map' ? 'on' : ''}">Map</button></div></div>`;
   mapEl.classList.toggle('on', st.mode === 'map' && !!st.s.mapsKey && !!st.center);
   if (!st.s.mapsKey) { box.innerHTML = `<div class="empty"><h3>Add your Google Maps key</h3>Places search needs a key. It takes about 5 minutes. <button class="btn" data-goto="setup" style="margin-top:10px">Open Setup</button></div>`; return; }
-  if (!st.center) { box.innerHTML = `<div class="empty"><h3>Where are you?</h3>Tap the yellow location button, or pick a stop from your trip above.</div>`; return; }
+  if (!st.center) { box.innerHTML = `<div class="empty"><h3>Where are you?</h3>Tap the orange location button, or pick a stop from your trip above.</div>`; return; }
   if (st.loading) { box.innerHTML = `<p class="muted"><span class="spin"></span> Looking around…</p>`; return; }
   if (st.err) { box.innerHTML = `<div class="empty"><h3>That didn’t work</h3>${esc(st.err)}</div>`; return; }
   box.innerHTML = n ? `<div class="list">${st.results.map((p, i) => cardHTML(p, i)).join('')}</div><p class="attr">Places, ratings and photos from Google Maps. Walking times assume a toddler pace.</p>`
@@ -670,7 +670,7 @@ function tripText() {
 }
 function systemPrompt() {
   const s = st.s, fam = [s.kids && `Kids: ${s.kids}.`, s.rhythm && `Daily rhythm: ${s.rhythm}.`, `Stroller: ${s.stroller ? 'yes' : 'no'}.`, s.notes && `Other notes: ${s.notes}`].filter(Boolean).join(' ');
-  return `You are Little Legs, a personal travel agent in the pocket of a parent travelling with a toddler. You help them decide what to do right now and later in the trip, on a phone, often one-handed.
+  return `You are ReidTravel, a personal travel agent in the pocket of a parent travelling with a toddler. You help them decide what to do right now and later in the trip, on a phone, often one-handed.
 
 Family: ${fam}
 Units: ${s.imperial ? 'miles and °F' : 'km and °C'}.
@@ -880,7 +880,7 @@ function renderSetup() {
    <label class="toggle"><input type="checkbox" data-k="shareSensitive" ${s.shareSensitive ? 'checked' : ''}> Also send confirmation numbers and costs when I Ask</label>
    <div class="btns"><button class="btn danger" id="wipeBtn">Erase everything on this phone</button></div>
   </div>
-  <p class="small muted" style="text-align:center">Little Legs · runs entirely on your phone</p>`;
+  <p class="small muted" style="text-align:center">ReidTravel · runs entirely on your phone</p>`;
   if (s.clientId) loadGis().catch(() => {});
 }
 

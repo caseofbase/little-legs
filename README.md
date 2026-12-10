@@ -1,4 +1,4 @@
-# Little Legs
+# ReidTravel
 
 A private travel helper for your phone, built for travelling with a toddler.
 
