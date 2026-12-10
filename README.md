@@ -1,0 +1,67 @@
+# Little Legs
+
+A private travel helper for your phone, built for travelling with a toddler.
+
+- **Trip**: your travel spreadsheet, grouped by day, with today highlighted. Copy confirmation numbers, open links, and jump to "toddler stuff nearby" from any stop.
+- **Nearby**: one tap for playgrounds, parks, indoor play, kids' museums, zoos and aquariums, libraries, splash pads and beaches, family food, coffee, restrooms, pharmacies and groceries. Results show walking time at toddler pace, open/closing-soon, and Google's kid-friendly, restroom and step-free flags. When rain is coming it highlights indoor options; when it's hot, water play. Search from where you are, a stop on today's plan, or any address.
+- **Ask**: a personal travel agent (Claude). It knows your plan, where you are and the weather, searches Google Maps for real places, and searches the web for events ("toddler events this weekend near the hotel").
+
+## Privacy
+
+There is no server. The app is a few static files; everything you enter (trip, keys, saved places, chats) stays in the app's storage on your phone. The only outside calls:
+
+| Service | What it gets | When |
+|---|---|---|
+| Google Maps / Places | Your search terms and the spot you're searching around | Every Nearby search |
+| Google Sheets | Read-only access to your sheet, with your own sign-in | Only if you use Live sync |
+| Open-Meteo | Coordinates, for the weather | When the location changes |
+| Anthropic (Claude) | Your question, location, weather, crew notes and the trip spreadsheet | Only when you use Ask |
+
+Columns that look like passports, cards, passwords or account numbers are never sent to Claude. Confirmation numbers and costs aren't either, unless you turn that on in Setup. Setup → Privacy → "Erase everything" wipes the phone copy.
+
+## Set it up (about 20 minutes)
+
+### 1. Host the files
+
+Put this folder on any static HTTPS host. The code holds no keys and no trip data, so a public host is fine. Some options:
+
+- **GitHub Pages** on a personal account: push the folder to a repo, then Settings → Pages → deploy from branch.
+- **Netlify Drop**: drag the folder onto app.netlify.com/drop.
+- **Cloudflare Pages**: upload the folder as a new project.
+
+HTTPS is required: phones only share your location with secure pages.
+
+### 2. Install it on your phone first
+
+Open the site on your phone, then **Share → Add to Home Screen** (iPhone, Safari) or **⋮ → Install app** (Android, Chrome). Open it from the home-screen icon and do the rest of the setup **inside the installed app**. On iPhone the installed app keeps its own storage, separate from Safari.
+
+### 3. Google Maps key
+
+1. Go to console.cloud.google.com and create a project. Billing must be on; Google's monthly free usage should cover a family trip.
+2. APIs & Services → Library: enable **Maps JavaScript API** and **Places API (New)**.
+3. Credentials → Create credentials → **API key**.
+4. Restrict the key. Application restrictions → Websites → `https://YOUR-SITE/*`. API restrictions → the two APIs above.
+5. Billing → Budgets & alerts: set something like a $10 alert.
+6. Paste the key into Setup → Google Maps.
+
+### 4. Bring in your spreadsheet
+
+Any layout works. The app looks for columns like Date, Time, Activity/Plan, Location/Address/Hotel, City, Notes, Confirmation, Link and Cost. It skips title rows, fills blank dates from the row above, and reads ranges like `Dec 9–14` or Check-in/Check-out columns as stays. You can fix any column match under Setup → "Check how columns were read".
+
+- **Paste**: in the Google Sheets app, select the cells, copy, paste into Setup.
+- **File**: in Google Sheets, File → Download → **Microsoft Excel (.xlsx)** brings in every tab. CSV works for a single tab.
+- **Live sync** (optional, can re-sync on the road): in the same Google Cloud project, enable the **Google Sheets API**. Set up the OAuth consent screen (External, Testing, add yourself as a test user). Then Credentials → OAuth client ID → Web application, with `https://YOUR-SITE` as an authorized JavaScript origin. Paste the client ID and your sheet's link into Setup → Live sync and tap **Sync now**. Access is read-only and the token stays in memory.
+
+### 5. Turn on the travel agent (optional)
+
+Create an API key at console.anthropic.com (API keys) and set a monthly spend limit there. Paste it into Setup → Travel agent. It uses Claude Opus 5.5 with Google Maps, weather and web search; a typical question costs a few cents. "Quick" answers in Setup make it faster and cheaper.
+
+## Good to know
+
+- Google Maps doesn't list events, so the Events button uses Ask (web search) or opens a Google search.
+- The key sits in the phone's app storage. Anyone who can unlock your phone and open the app could read it, so keep the spend limit and budget alert on.
+- Trip view and saved places work offline. Searching and Ask need a connection.
+
+## Files
+
+`index.html` (layout and styles), `app.js` (everything else), `sw.js` (offline cache), `manifest.webmanifest` and icons (home-screen install).

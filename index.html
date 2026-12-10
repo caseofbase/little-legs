@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Little Legs</title>
+<meta name="description" content="A private, on-device travel helper for families with toddlers: your trip plan, nearby parks and playgrounds, and a personal travel agent.">
+<meta name="theme-color" content="#134e3a">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Little Legs">
+<meta name="robots" content="noindex, nofollow">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: calm, capable, friendly: a park ranger's pocket card for parents on the move.
+   IDEA: a park trail sign: deep green signboard header, white routed lettering, yellow trail blazes.
+   PICTURE: the working thing itself: big category blazes, then result cards with distance in walking minutes.
+   COLOUR & TYPE: park-sign green dominant, playground yellow accent, white ground; Fredoka titles, system body.
+   LAYOUT: one phone column up to 720px, green header, bottom tab bar, safe-area padding everywhere. */
+:root{color-scheme:light dark;
+ --bg:light-dark(#ffffff,#0e1613);--ink:light-dark(#14211c,#e9f1ec);--sub:light-dark(#55645d,#9fb1a8);
+ --line:light-dark(#e3e9e5,#22302a);--card:light-dark(#ffffff,#15201b);--soft:light-dark(#f2f6f3,#18241f);
+ --green:#134e3a;--green2:light-dark(#1d6b50,#5fc39b);--sun:#ffc83d;--sunink:#3a2a00;--red:light-dark(#b42318,#ff8a80);
+ --r:16px;--hd:'Fredoka',ui-rounded,system-ui,sans-serif}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow-x:clip;-webkit-tap-highlight-color:transparent}
+button,input,select,textarea{font:inherit;color:inherit}
+a{color:var(--green2)}
+h1,h2,h3{font-family:var(--hd);font-weight:600;line-height:1.1;margin:0;text-wrap:balance}
+.wrap{max-width:720px;margin:0 auto}
+
+/* Header: the trail sign */
+header{position:sticky;top:0;z-index:20;background:var(--green);color:#fff;padding:calc(env(safe-area-inset-top) + 10px) max(16px,env(safe-area-inset-right)) 12px max(16px,env(safe-area-inset-left))}
+header .row{display:flex;align-items:center;gap:10px}
+header h1{font-size:24px;letter-spacing:.2px;display:flex;align-items:center;gap:8px}
+header h1 svg{width:26px;height:26px}
+.wx{margin-left:auto;font-size:14px;opacity:.95;text-align:right;line-height:1.2}
+.wx b{font-size:18px;font-family:var(--hd)}
+.near{margin-top:10px;display:flex;gap:8px;align-items:center}
+.near select{flex:1;appearance:none;background:rgba(255,255,255,.12) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='M1 1l5 5 5-5' stroke='white' stroke-width='2' fill='none'/%3E%3C/svg%3E") no-repeat right 14px center;border:1px solid rgba(255,255,255,.28);color:#fff;border-radius:999px;padding:10px 36px 10px 14px;font-size:16px;min-height:44px}
+.near select option{color:#111}
+.near .locate{flex:none;width:44px;height:44px;border-radius:50%;border:0;background:var(--sun);color:var(--sunink);display:grid;place-items:center}
+.addr{display:none;margin-top:8px;gap:8px}
+.addr.on{display:flex}
+.addr input{flex:1;border-radius:12px;border:0;padding:10px 12px;min-height:44px;color:#111;background:#fff;font-size:16px}
+.addr button{border:0;border-radius:12px;background:var(--sun);color:var(--sunink);font-weight:600;padding:0 16px}
+
+main{padding:16px max(16px,env(safe-area-inset-left)) calc(96px + env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-right))}
+.view{display:none}.view.on{display:block}
+.muted{color:var(--sub)}.small{font-size:13px}
+.hint{background:var(--soft);border-radius:12px;padding:10px 12px;font-size:14px;margin:0 0 14px}
+.hint.rain{background:light-dark(#e8f1ff,#16243a)}
+
+/* Up next strip */
+.next{display:flex;gap:12px;align-items:center;border:1px solid var(--line);border-radius:var(--r);padding:12px 14px;margin-bottom:14px;background:var(--card)}
+.next .t{font-family:var(--hd);font-size:20px;color:var(--green2);flex:none;min-width:64px}
+.next .what{flex:1;line-height:1.3}
+.next .what b{display:block}
+
+/* Category blazes */
+.cats{display:grid;grid-template-columns:repeat(auto-fill,minmax(78px,1fr));gap:8px;margin-bottom:14px}
+.cat{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;min-height:74px;border:1px solid var(--line);background:var(--card);border-radius:14px;padding:8px 4px;font-size:13px;line-height:1.15;text-align:center;cursor:pointer}
+.cat svg{width:26px;height:26px;stroke:var(--green2);fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.cat.on{background:var(--green);border-color:var(--green);color:#fff}.cat.on svg{stroke:var(--sun)}
+.cat.hi{box-shadow:inset 0 0 0 2px var(--sun)}
+.search{display:flex;gap:8px;margin-bottom:12px}
+.search input{flex:1;border:1px solid var(--line);background:var(--card);border-radius:12px;padding:10px 12px;min-height:44px;font-size:16px}
+.btn{border:0;border-radius:12px;background:var(--green);color:#fff;font-weight:600;padding:0 16px;min-height:44px;cursor:pointer}
+.btn.alt{background:var(--soft);color:var(--ink)}
+.btn.sun{background:var(--sun);color:var(--sunink)}
+.btn.danger{background:transparent;color:var(--red);border:1px solid currentColor}
+.seg{display:flex;background:var(--soft);border-radius:12px;padding:3px;gap:3px;overflow-x:auto}
+.seg button{flex:1 0 auto;border:0;background:transparent;border-radius:10px;padding:8px 12px;min-height:38px;font-size:14px;white-space:nowrap;cursor:pointer}
+.seg button.on{background:var(--card);box-shadow:0 1px 3px rgba(0,0,0,.12);font-weight:600}
+.filters{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:12px}
+.filters .seg{flex:1 1 260px}
+.toggle{display:flex;align-items:center;gap:8px;font-size:14px;min-height:44px;padding:0 4px}
+.toggle input{width:20px;height:20px;accent-color:var(--green2)}
+
+/* Result cards */
+#rhead,#upNext{scroll-margin-top:150px}
+.rhead{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:6px 0 10px}
+.rhead h2{font-size:22px}
+.list{display:grid;gap:10px}
+.pc{display:grid;grid-template-columns:88px minmax(0,1fr);gap:12px;border:1px solid var(--line);background:var(--card);border-radius:var(--r);padding:10px}
+.pc.nophoto{grid-template-columns:minmax(0,1fr)}
+.ph{position:relative;width:88px;height:88px;border-radius:12px;overflow:hidden;background:var(--soft)}
+.ph img{width:100%;height:100%;object-fit:cover;display:block}
+.ph .n{position:absolute;top:6px;left:6px;background:var(--sun);color:var(--sunink);font:600 12px/20px var(--hd);min-width:20px;text-align:center;border-radius:10px;padding:0 5px}
+.pc h3{font-size:18px;font-family:inherit;font-weight:650}
+.meta{font-size:14px;color:var(--sub);margin-top:2px}
+.meta .open{color:var(--green2);font-weight:600}.meta .closed{color:var(--red);font-weight:600}.meta .soon{color:#b26b00;font-weight:600}
+.tags{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.tag{font-size:12px;background:var(--soft);border-radius:999px;padding:2px 8px}
+.acts{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap}
+.acts a,.acts button{display:inline-flex;align-items:center;justify-content:center;min-height:40px;padding:0 12px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);text-decoration:none;font-size:14px;font-weight:600;cursor:pointer}
+.acts .go{background:var(--green);border-color:var(--green);color:#fff}
+.acts .saved{background:var(--sun);border-color:var(--sun);color:var(--sunink)}
+.attr{font-size:12px;color:var(--sub);margin-top:10px}
+#map{height:58vh;min-height:320px;border-radius:var(--r);overflow:hidden;background:var(--soft);display:none;margin-bottom:12px}
+#map.on{display:block}
+.pin{background:var(--green);color:#fff;font:600 13px/26px var(--hd);min-width:26px;height:26px;text-align:center;border-radius:13px;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.35);padding:0 6px}
+.me{width:16px;height:16px;border-radius:50%;background:#1a73e8;border:3px solid #fff;box-shadow:0 0 0 6px rgba(26,115,232,.25)}
+.empty{border:2px dashed var(--line);border-radius:var(--r);padding:22px;text-align:center;color:var(--sub)}
+.empty h3{color:var(--ink);margin-bottom:6px}
+.spin{display:inline-block;width:16px;height:16px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:sp .8s linear infinite;vertical-align:-3px}
+@keyframes sp{to{transform:rotate(360deg)}}
+
+/* Trip */
+.tripbar{margin-bottom:14px}
+.day{margin:18px 0 8px;display:flex;align-items:baseline;gap:10px}
+.day h2{font-size:21px}
+.day .badge{background:var(--sun);color:var(--sunink);font:600 12px/1 var(--hd);padding:5px 8px;border-radius:999px}
+.it{display:grid;grid-template-columns:72px minmax(0,1fr);gap:10px;padding:12px 0;border-top:1px solid var(--line)}
+.it .tm{font-family:var(--hd);font-size:17px;color:var(--green2);white-space:nowrap;padding-top:1px}
+.it .tt{font-weight:650}
+.it .loc{font-size:14px;margin-top:2px}
+.it .nt{font-size:14px;color:var(--sub);margin-top:4px;white-space:pre-wrap}
+.it .xf{font-size:13px;color:var(--sub);margin-top:4px}
+.it .xf b{font-weight:600;color:var(--ink)}
+.chip{display:inline-flex;align-items:center;gap:6px;font-size:13px;background:var(--soft);border:0;border-radius:999px;padding:4px 10px;margin-top:6px;cursor:pointer}
+.it.past{opacity:.6}
+
+/* Ask */
+.chat{display:grid;gap:12px}
+.msg{max-width:92%;border-radius:18px;padding:10px 14px;line-height:1.45}
+.msg.u{justify-self:end;background:var(--green);color:#fff;border-bottom-right-radius:6px}
+.msg.a{justify-self:start;background:var(--soft);border-bottom-left-radius:6px}
+.msg.a p{margin:0 0 8px}.msg.a p:last-child{margin:0}
+.msg.a ul,.msg.a ol{margin:4px 0 8px;padding-left:20px}
+.msg.a li{margin:2px 0}
+.msg .st{font-size:13px;color:var(--sub);display:flex;align-items:center;gap:8px}
+.msg .err{color:var(--red)}
+.mcards{display:grid;gap:8px;justify-self:stretch}
+.sugs{display:flex;flex-wrap:wrap;gap:8px;margin:4px 0 14px}
+.sugs button{border:1px solid var(--line);background:var(--card);border-radius:999px;padding:8px 12px;font-size:14px;cursor:pointer;min-height:40px;text-align:left}
+.composer{position:fixed;left:0;right:0;bottom:calc(64px + env(safe-area-inset-bottom));z-index:15;background:var(--bg);border-top:1px solid var(--line);padding:8px max(12px,env(safe-area-inset-left)) 8px max(12px,env(safe-area-inset-right));display:none}
+.composer.on{display:block}
+.composer .wrap{display:flex;gap:8px;align-items:flex-end}
+.composer textarea{flex:1;resize:none;border:1px solid var(--line);background:var(--card);border-radius:20px;padding:10px 14px;font-size:16px;max-height:140px;min-height:44px}
+.composer .btn{border-radius:22px;min-width:64px}
+#v-ask{padding-bottom:72px}
+.askhead{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px}
+.askhead h2{font-size:24px}
+
+/* Setup */
+.sec{border:1px solid var(--line);border-radius:var(--r);padding:16px;margin-bottom:14px;background:var(--card)}
+.sec h2{font-size:20px;margin-bottom:4px;display:flex;align-items:center;gap:8px}
+.sec .ok{width:22px;height:22px;border-radius:50%;display:inline-grid;place-items:center;font-size:13px;background:var(--soft);color:var(--sub);flex:none;font-family:system-ui}
+.sec .ok.y{background:var(--green2);color:#fff}
+label.f{display:block;font-size:14px;font-weight:600;margin:12px 0 4px}
+.f+input,.f+select,.f+textarea,.in{width:100%;border:1px solid var(--line);background:var(--bg);border-radius:12px;padding:10px 12px;min-height:44px;font-size:16px}
+textarea.in{min-height:110px;font:14px/1.4 ui-monospace,Menlo,monospace}
+.btns{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.file{position:relative;overflow:hidden;display:inline-flex;align-items:center}
+.file input{position:absolute;inset:0;opacity:0;cursor:pointer}
+details{margin-top:10px}summary{cursor:pointer;font-weight:600;min-height:32px}
+.maptab{margin:10px 0;padding:10px;border-radius:12px;background:var(--soft)}
+.roles{display:grid;grid-template-columns:110px minmax(0,1fr);gap:6px 10px;align-items:center;font-size:14px}
+.roles select{border:1px solid var(--line);background:var(--bg);border-radius:8px;padding:6px 8px;min-height:36px}
+.priv li{margin:4px 0}
+.toast{position:fixed;left:50%;bottom:calc(84px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:12px;font-size:14px;z-index:40;opacity:0;pointer-events:none;transition:opacity .2s;max-width:90vw}
+.toast.on{opacity:1}
+
+/* Bottom tabs */
+nav.tabs{position:fixed;left:0;right:0;bottom:0;z-index:20;background:var(--card);border-top:1px solid var(--line);padding:0 max(8px,env(safe-area-inset-right)) env(safe-area-inset-bottom) max(8px,env(safe-area-inset-left))}
+nav.tabs .wrap{display:grid;grid-template-columns:repeat(4,1fr)}
+nav.tabs button{border:0;background:none;height:64px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;font-size:12px;color:var(--sub);cursor:pointer}
+nav.tabs svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+nav.tabs button.on{color:var(--green2);font-weight:600}
+:focus-visible{outline:3px solid var(--sun);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){.spin{animation:none}.toast{transition:none}}
+@media (min-width:600px){.pc{grid-template-columns:120px minmax(0,1fr)}.ph{width:120px;height:120px}}
+</style>
+</head>
+<body>
+<header>
+ <div class="wrap">
+  <div class="row">
+   <h1><svg viewBox="0 0 32 32" aria-hidden="true"><ellipse cx="11" cy="19" rx="5" ry="7.5" fill="#ffc83d"/><circle cx="7" cy="8.5" r="1.7" fill="#ffc83d"/><circle cx="10.5" cy="7.2" r="1.9" fill="#ffc83d"/><circle cx="14.2" cy="8.2" r="1.7" fill="#ffc83d"/><ellipse cx="22" cy="14" rx="4.2" ry="6.4" fill="#fff"/><circle cx="18.8" cy="5" r="1.4" fill="#fff"/><circle cx="21.8" cy="3.9" r="1.6" fill="#fff"/><circle cx="24.9" cy="4.8" r="1.4" fill="#fff"/></svg>Little Legs</h1>
+   <div class="wx" id="wx"></div>
+  </div>
+  <div class="near">
+   <select id="nearSel" aria-label="Search near"></select>
+   <button class="locate" id="locBtn" aria-label="Use my location"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg></button>
+  </div>
+  <form class="addr" id="addrForm"><input id="addrIn" placeholder="Address, hotel or place name" autocomplete="off" enterkeyhint="go"><button>Go</button></form>
+ </div>
+</header>
+
+<main class="wrap">
+ <section class="view on" id="v-near" aria-label="Nearby">
+  <div id="upNext"></div>
+  <div id="rainHint"></div>
+  <div class="cats" id="cats"></div>
+  <form class="search" id="qForm"><input id="qIn" type="search" placeholder="Or search: carousel, baby store, pizza…" enterkeyhint="search"><button class="btn">Find</button></form>
+  <div class="filters">
+   <div class="seg" id="rangeSeg" role="group" aria-label="How far"></div>
+   <label class="toggle"><input type="checkbox" id="openNow"> Open now</label>
+  </div>
+  <div id="rhead"></div>
+  <div id="map"></div>
+  <div id="results"></div>
+ </section>
+
+ <section class="view" id="v-trip" aria-label="Trip"></section>
+
+ <section class="view" id="v-ask" aria-label="Ask">
+  <div class="askhead"><h2>Your travel agent</h2><button class="btn alt" id="newChat">New chat</button></div>
+  <div id="askBody"></div>
+ </section>
+
+ <section class="view" id="v-setup" aria-label="Setup"></section>
+</main>
+
+<div class="composer" id="composer"><form class="wrap" id="askForm"><textarea id="askIn" rows="1" placeholder="Ask your travel agent…" enterkeyhint="send"></textarea><button class="btn" id="askBtn">Ask</button></form></div>
+
+<nav class="tabs"><div class="wrap">
+ <button data-v="near" class="on"><svg viewBox="0 0 24 24"><path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg>Nearby</button>
+ <button data-v="trip"><svg viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>Trip</button>
+ <button data-v="ask"><svg viewBox="0 0 24 24"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3h11A2.5 2.5 0 0 1 20 5.5v8a2.5 2.5 0 0 1-2.5 2.5H10l-4.5 4v-4h0A2.5 2.5 0 0 1 3 13.5z"/><path d="M8.5 9.5h7"/></svg>Ask</button>
+ <button data-v="setup"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>Setup</button>
+</div></nav>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script type="module" src="app.js"></script>
+</body>
+</html>
