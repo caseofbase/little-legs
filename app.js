@@ -95,7 +95,8 @@ const RANGES = { w10: { label: '10 min walk', mode: 'walk', m: 700, restrict: tr
   t20: { label: '20 min transit', mode: 'transit', m: 3500, restrict: true },
   any: { label: 'Anywhere', m: 30000 } };
 if (!RANGES[st.range]) st.range = 'w10';
-const travelMode = km => km == null ? null : RANGES[st.range]?.mode || (km <= 1.5 ? 'walk' : 'drive');
+// Anything within a 10 minute walk shows the walk, whichever range is picked.
+const travelMode = km => km == null ? null : walkMin(km) <= 10 ? 'walk' : RANGES[st.range]?.mode || 'drive';
 function tripTime(km) {
   const m = travelMode(km);
   return m === 'walk' ? `${walkMin(km)} min walk` : m === 'drive' ? `about ${driveMin(km)} min by car` : `about ${transitMin(km)} min by transit`;
