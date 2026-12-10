@@ -1,5 +1,7 @@
 // ReidTravel: a private travel helper for families with toddlers.
 // Everything (trip data, keys, chat, saved places) lives in this browser's storage on your phone.
+// The one exception is the Google Maps key, which the deploy step writes into this file from a repo
+// secret. It only works on this site (Google checks the page address), like any website's Maps key.
 // There is no server and no analytics. Network calls go only to: Google Maps/Places, Google Sheets
 // (if you turn on live sync), Open-Meteo (weather), and Anthropic (only when you use Ask).
 
@@ -12,6 +14,11 @@ const S = {
   get(k, d) { try { const v = localStorage.getItem('ll.' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
   set(k, v) { try { localStorage.setItem('ll.' + k, JSON.stringify(v)); return true; } catch { return false; } },
 };
+
+// Filled in by .github/workflows/pages.yml at deploy time. Left as is, the app asks for a key in Setup.
+const MAPS_KEY_BUILTIN = '__GMAPS_KEY__';
+const builtInMapsKey = /^AIza[\w-]{35}$/.test(MAPS_KEY_BUILTIN) ? MAPS_KEY_BUILTIN : '';
+const mapsKey = () => st.s.mapsKey || builtInMapsKey; // a key typed in Setup wins over the built-in one
 
 const LANG = navigator.language || 'en-US';
 const DEF = { mapsKey: '', claudeKey: '', imperial: /^en-(US|LR)$|^my/i.test(LANG), kids: '', rhythm: '', stroller: true, notes: '',
@@ -88,13 +95,13 @@ const RANGES = { w10: { label: '10 min walk', m: 700, restrict: true }, w20: { l
 /* ---------- Google Maps & Places ---------- */
 let gmP;
 function gmaps() {
-  if (!st.s.mapsKey) return Promise.reject(new Error('NOKEY'));
+  if (!mapsKey()) return Promise.reject(new Error('NOKEY'));
   if (gmP) return gmP;
   gmP = new Promise((res, rej) => {
     window.__llGm = () => res(window.google.maps);
     window.gm_authFailure = () => toast('Google rejected the Maps key. Check it in Setup.');
     const s = document.createElement('script');
-    s.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(st.s.mapsKey)}&v=weekly&loading=async&libraries=places,marker&callback=__llGm`;
+    s.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(mapsKey())}&v=weekly&loading=async&libraries=places,marker&callback=__llGm`;
     s.async = true; s.onerror = () => { gmP = null; rej(new Error('Couldn’t load Google Maps. Are you offline?')); };
     document.head.appendChild(s);
   });
@@ -526,8 +533,8 @@ function renderResults() {
   const n = st.results.length;
   head.innerHTML = `<div class="rhead"><div><h2>${esc(title)}</h2><div class="small muted">${st.center ? `near ${esc(st.center.label)}` : ''}${!st.loading && n ? ` · ${n} found` : ''}</div></div>
     <div class="seg" style="flex:none"><button data-mode="list" class="${st.mode === 'list' ? 'on' : ''}">List</button><button data-mode="map" class="${st.mode === 'map' ? 'on' : ''}">Map</button></div></div>`;
-  mapEl.classList.toggle('on', st.mode === 'map' && !!st.s.mapsKey && !!st.center);
-  if (!st.s.mapsKey) { box.innerHTML = `<div class="empty"><h3>Add your Google Maps key</h3>Places search needs a key. It takes about 5 minutes. <button class="btn" data-goto="setup" style="margin-top:10px">Open Setup</button></div>`; return; }
+  mapEl.classList.toggle('on', st.mode === 'map' && !!mapsKey() && !!st.center);
+  if (!mapsKey()) { box.innerHTML = `<div class="empty"><h3>Add your Google Maps key</h3>Places search needs a key. It takes about 5 minutes. <button class="btn" data-goto="setup" style="margin-top:10px">Open Setup</button></div>`; return; }
   if (!st.center) { box.innerHTML = `<div class="empty"><h3>Where are you?</h3>Tap the orange location button, or pick a stop from your trip above.</div>`; return; }
   if (st.loading) { box.innerHTML = `<p class="muted"><span class="spin"></span> Looking around…</p>`; return; }
   if (st.err) { box.innerHTML = `<div class="empty"><h3>That didn’t work</h3>${esc(st.err)}</div>`; return; }
@@ -556,7 +563,7 @@ let searchSeq = 0;
 async function runSearch() {
   const seq = ++searchSeq, cat = CATS.find(c => c.id === st.cat);
   const qs = st.query ? [st.query] : [].concat(cat?.q || []);
-  if (!qs.length || !st.s.mapsKey || !st.center) { renderResults(); return; }
+  if (!qs.length || !mapsKey() || !st.center) { renderResults(); return; }
   st.loading = true; st.err = null; renderResults();
   try {
     const lists = await Promise.all(qs.map(q => places(q, st.center, { range: st.range, openNow: st.openNow })));
@@ -716,7 +723,7 @@ async function runTool(b, found) {
     let out;
     if (b.name === 'search_places') {
       if (typeof inp.query !== 'string' || !inp.query.trim()) throw new Error('query is required');
-      if (!st.s.mapsKey) throw new Error('Google Maps isn’t set up in this app yet, so places can’t be searched. Tell the user to add a Maps key in Setup.');
+      if (!mapsKey()) throw new Error('Google Maps isn’t set up in this app yet, so places can’t be searched. Tell the user to add a Maps key in Setup.');
       const c = await where(inp.near), km = Math.min(Math.max(Number(inp.radius_km) || 2, 0.2), 50), n = Math.min(Math.max(parseInt(inp.max_results) || 6, 1), 10);
       const list = (await places(inp.query.trim(), c, { m: km * 1000, openNow: !!inp.open_now }))
         .filter(p => p.km == null || p.km <= km * 1.5).sort((a, b2) => (a.km ?? 99) - (b2.km ?? 99)).slice(0, n);
@@ -999,10 +1006,14 @@ function renderSetup() {
   const s = st.s, t = st.trip, okc = (b, id = '') => `<span class="ok${b ? ' y' : ''}"${id ? ` id="ok-${id}"` : ''}>${b ? '✓' : ''}</span>`;
   const pw = (k, ph) => `<input class="in" type="password" data-k="${k}" value="${esc(s[k])}" placeholder="${ph}" autocomplete="off" spellcheck="false">`;
   $('#v-setup').innerHTML = `
-  <div class="sec"><h2>${okc(!!s.mapsKey, 'mapsKey')} Google Maps</h2>
-   <p class="muted small">Powers places search, photos and the map. Saved only on this phone.</p>
+  <div class="sec"><h2>${okc(!!mapsKey(), builtInMapsKey ? '' : 'mapsKey')} Google Maps</h2>
+   ${builtInMapsKey ? `<p class="muted small">Built into the app. Powers places search, photos and the map.</p>
+   <details${s.mapsKey ? ' open' : ''}><summary>Use a different key</summary>
+   <label class="f" for="mk">Your own API key</label>${pw('mapsKey', 'Leave empty to use the built-in key').replace('class="in"', 'class="in" id="mk"')}
+   <p class="small muted">Only needed if the built-in key stops working. A key typed here is saved only on this phone.</p></details>
+   <details><summary>How to make a key</summary><ol class="small">` : `<p class="muted small">Powers places search, photos and the map. Saved only on this phone.</p>
    <label class="f" for="mk">API key</label>${pw('mapsKey', 'AIza…').replace('class="in"', 'class="in" id="mk"')}
-   <details><summary>How to get a key (about 5 minutes)</summary><ol class="small">
+   <details><summary>How to get a key (about 5 minutes)</summary><ol class="small">`}
     <li>Open console.cloud.google.com and create a project (billing must be on; Google’s monthly free usage covers a family trip).</li>
     <li>APIs &amp; Services → Library: enable <b>Maps JavaScript API</b> and <b>Places API (New)</b>.</li>
     <li>Credentials → Create credentials → API key.</li>
@@ -1050,7 +1061,7 @@ function renderSetup() {
 
   <div class="sec priv"><h2>Privacy</h2>
    <ul class="small">
-    <li>Your trip, keys, saved places and chats are stored only in this app’s storage on this phone. There is no server and no tracking.</li>
+    <li>Your trip, keys, saved places and chats are stored only in this app’s storage on this phone. There is no server and no tracking.${builtInMapsKey ? ' The Google Maps key is the exception: it’s built into the app, like on any website with a map, and Google only accepts it from this site.' : ''}</li>
     <li><b>Google</b> receives your searches and the location they’re centred on (and reads your sheet if you use live sync).</li>
     <li><b>Open-Meteo</b> receives rounded coordinates to fetch the weather.</li>
     <li><b>Anthropic</b> receives your question, location, weather, crew notes and the trip spreadsheet, only when you use Ask. Columns that look like passports, cards, passwords or account numbers are never sent.</li>
@@ -1072,7 +1083,7 @@ function show(v) {
   renderAsk(v === 'ask'); if (v !== 'ask') window.scrollTo(0, 0);
 }
 async function goStop(q, label) {
-  if (!st.s.mapsKey) { show('setup'); toast('Add your Google Maps key first'); return; }
+  if (!mapsKey()) { show('setup'); toast('Add your Google Maps key first'); return; }
   try { toast('Finding it on the map…'); const r = await geocode(q); if (!st.cat && !st.query) st.cat = 'play'; show('near'); setCenter({ ...r, label: label || r.label, kind: 'stop', q }); }
   catch (e) { toast(e.message === 'NOKEY' ? 'Add your Google Maps key first' : e.message); }
 }
@@ -1125,7 +1136,7 @@ document.addEventListener('change', async e => {
   const el = e.target, d = el.dataset;
   if (d.k) {
     const old = st.s[d.k]; st.s[d.k] = el.type === 'checkbox' ? el.checked : el.value.trim(); saveSettings();
-    if (d.k === 'mapsKey' && old && old !== st.s.mapsKey) { toast('Saved. Reloading to use the new key…'); setTimeout(() => location.reload(), 900); return; }
+    if (d.k === 'mapsKey' && (old || builtInMapsKey) && (old || builtInMapsKey) !== mapsKey()) { toast('Saved. Reloading to use the new key…'); setTimeout(() => location.reload(), 900); return; }
     if (d.k === 'imperial') { wxCache.clear(); loadWeather(); }
     if (d.k === 'clientId' && st.s.clientId) loadGis().catch(() => {});
     const ok = $('#ok-' + d.k); if (ok) { ok.classList.toggle('y', !!st.s[d.k]); ok.textContent = st.s[d.k] ? '✓' : ''; }
@@ -1162,7 +1173,7 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 
 /* ---------- Start ---------- */
 buildStatic();
-show(!st.s.mapsKey && !st.trip ? 'setup' : 'near');
+show(!mapsKey() && !st.trip ? 'setup' : 'near');
 refreshTkDays().then(() => { if (st.view === 'trip') renderTrip(); });
 if (st.center) loadWeather();
 g(() => navigator.permissions.query({ name: 'geolocation' }).then(p => { if (p.state === 'granted') useMyLocation(true); }).catch(() => {}));

@@ -9,7 +9,7 @@ A private travel helper for your phone, built for travelling with a toddler.
 
 ## Privacy
 
-There is no server. The app is a few static files; everything you enter (trip, keys, saved places, chats) stays in the app's storage on your phone. The only outside calls:
+There is no server. The app is a few static files; everything you enter (trip, keys, saved places, chats) stays in the app's storage on your phone. The one thing built in is the Google Maps key (see step 3). The only outside calls:
 
 | Service | What it gets | When |
 |---|---|---|
@@ -27,7 +27,7 @@ Tickets are never sent anywhere, including to the travel agent. Columns that loo
 
 Put this folder on any static HTTPS host. The code holds no keys and no trip data, so a public host is fine. Some options:
 
-- **GitHub Pages** on a personal account: push the folder to a repo, then Settings → Pages → deploy from branch.
+- **GitHub Pages** on a personal account: push the folder to a repo, then Settings → Pages → Source: **GitHub Actions**. The included workflow (`.github/workflows/pages.yml`) publishes every push to `main`.
 - **Netlify Drop**: drag the folder onto app.netlify.com/drop.
 - **Cloudflare Pages**: upload the folder as a new project.
 
@@ -44,7 +44,11 @@ Open the site on your phone, then **Share → Add to Home Screen** (iPhone, Safa
 3. Credentials → Create credentials → **API key**.
 4. Restrict the key. Application restrictions → Websites → `https://YOUR-SITE/*`. API restrictions → the two APIs above.
 5. Billing → Budgets & alerts: set something like a $10 alert.
-6. Paste the key into Setup → Google Maps.
+6. Build it in: save the key as a repository secret named `GMAPS_KEY` (Settings → Secrets and variables → Actions), then run the Deploy workflow. The workflow writes it into the published `app.js`; the repo itself never holds it. To change the key later, update the secret and run Deploy again.
+
+   Or, on another host without the workflow: paste the key into Setup → Google Maps on the phone. A key typed there always wins over the built-in one.
+
+A built-in key can be read by anyone who opens the site, as with any website that shows a Google map. Step 4's website restriction is what keeps it safe: Google refuses it from anywhere else. For a hard cap on cost, also set a daily quota under APIs & Services → Places API (New) → Quotas.
 
 ### 4. Bring in your spreadsheet
 
@@ -61,7 +65,7 @@ Create an API key at console.anthropic.com (API keys) and set a monthly spend li
 ## Good to know
 
 - Google Maps doesn't list events, so the Events button uses Ask (web search) or opens a Google search.
-- The key sits in the phone's app storage. Anyone who can unlock your phone and open the app could read it, so keep the spend limit and budget alert on.
+- Keys typed in Setup sit in the phone's app storage. Anyone who can unlock your phone and open the app could read them, so keep the spend limit and budget alert on.
 - Trip view, saved places and tickets work offline. Searching, Ask and adding a PDF ticket need a connection.
 - Add tickets inside the installed app (not in Safari), since on iPhone the two keep separate storage. Keep the originals in your email or Files too: if the phone runs very low on space, the system can clear a web app's storage.
 

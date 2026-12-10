@@ -1,0 +1,46 @@
+# Publishes the site to GitHub Pages and writes the Google Maps key into app.js on the way.
+# The key lives only in the repo secret GMAPS_KEY, never in the code or its history.
+# To change it: update the secret, then Actions → Deploy → Run workflow.
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build the site with the Maps key
+        env:
+          GMAPS_KEY: ${{ secrets.GMAPS_KEY }}
+        run: |
+          mkdir _site
+          rsync -a --exclude .git --exclude .github --exclude _site ./ _site/
+          if [[ "$GMAPS_KEY" =~ ^AIza[A-Za-z0-9_-]{35}$ ]]; then
+            sed -i "s/__GMAPS_KEY__/$GMAPS_KEY/" _site/app.js
+            grep -q "__GMAPS_KEY__" _site/app.js && { echo "::error::Key placeholder not replaced"; exit 1; }
+            echo "Maps key built in."
+          else
+            echo "::warning::GMAPS_KEY secret missing or not a Google key. The app will ask for a key in Setup."
+          fi
+      - uses: actions/configure-pages@v6
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+      - id: deployment
+        uses: actions/deploy-pages@v5
