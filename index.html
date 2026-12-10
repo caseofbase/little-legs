@@ -188,6 +188,11 @@ textarea.in{min-height:110px;font:14px/1.4 ui-monospace,Menlo,monospace}
 .tkhint{margin:0 0 8px}
 .tkv .tkmeta{width:calc(100% - 24px);margin-bottom:calc(24px + env(safe-area-inset-bottom))}
 details{margin-top:10px}summary{cursor:pointer;font-weight:600;min-height:32px}
+.tablist{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0 2px}
+.tabpill{display:inline-flex;align-items:center;gap:2px;background:var(--soft);border-radius:999px;padding:0 3px 0 12px;font-size:14px;min-height:38px}
+.tabpill button{border:1px solid transparent;background:none;min-width:34px;min-height:34px;border-radius:999px;cursor:pointer;color:var(--sub);font-size:13px}
+.tabpill button.armed{color:var(--red);border-color:currentColor;font-weight:600;padding:0 10px}
+.linkbtn{border:0;background:none;padding:0;color:var(--green2);font-weight:600;text-decoration:underline;cursor:pointer}
 .maptab{margin:10px 0;padding:10px;border-radius:12px;background:var(--soft)}
 .roles{display:grid;grid-template-columns:110px minmax(0,1fr);gap:6px 10px;align-items:center;font-size:14px}
 .roles select{border:1px solid var(--line);background:var(--bg);border-radius:8px;padding:6px 8px;min-height:36px}

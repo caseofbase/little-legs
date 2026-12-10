@@ -48,7 +48,7 @@ Open the site on your phone, then **Share → Add to Home Screen** (iPhone, Safa
 
 ### 4. Bring in your spreadsheet
 
-Any layout works. The app looks for columns like Date, Time, Name/Activity, Type, Location/Address/Hotel, City, Notes, Confirmation, Link and Cost. It skips title rows, fills blank dates from the row above in an itinerary (not in a list of ideas), treats Google Maps links as a Map button, and reads ranges like `Dec 9–14` or Check-in/Check-out columns as stays. A calendar-style tab (days across the top, Morning/Lunch/Afternoon down the side, city and hotel in merged cells above the days) is read as a day-by-day plan. You can fix any column match under Setup → "Check how columns were read".
+Any layout works. The app looks for columns like Date, Time, Name/Activity, Type, Location/Address/Hotel, City, Notes, Confirmation, Link and Cost. It skips title rows, fills blank dates from the row above in an itinerary (not in a list of ideas), treats Google Maps links as a Map button, and reads ranges like `Dec 9–14` or Check-in/Check-out columns as stays. A calendar-style tab (days across the top, Morning/Lunch/Afternoon down the side, city and hotel in merged cells above the days) is read as a day-by-day plan. You can fix any column match under Setup → "Check how columns were read". To drop a tab you don't need in the app (a budget, say), tap its ✕ under Setup → Your trip spreadsheet; it stays out when you import or sync the sheet again.
 
 - **Paste**: in the Google Sheets app, select the cells, copy, paste into Setup.
 - **File**: in Google Sheets, File → Download → **Microsoft Excel (.xlsx)** brings in every tab. CSV works for a single tab.

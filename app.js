@@ -19,6 +19,7 @@ const DEF = { mapsKey: '', claudeKey: '', imperial: /^en-(US|LR)$|^my/i.test(LAN
 const st = {
   s: { ...DEF, ...S.get('settings', {}) },
   trip: S.get('trip', null),
+  hidden: S.get('hiddenTabs', []), // tab names removed in Setup; a full import or sync leaves them out
   saved: S.get('saved', []),
   chat: S.get('chat', { api: [], view: [] }),
   center: S.get('center', null),
@@ -347,7 +348,7 @@ function detectRoles(rows, hdr) {
   return roles;
 }
 function importTabs(raw, source, primaryName, merge) {
-  const tabs = raw.map(t => {
+  let tabs = raw.map(t => {
     let rows = (t.rows || []).map(r => Array.from(r || [], c => String(c ?? '').trim())).filter(r => r.some(Boolean));
     if (!rows.length) return null;
     const w = Math.max(...rows.map(r => r.length)); rows.forEach(r => { while (r.length < w) r.push(''); });
@@ -356,6 +357,13 @@ function importTabs(raw, source, primaryName, merge) {
     return { name: t.name, rows, hdr, roles: prev?.custom ? prev.roles : detectRoles(rows, hdr), custom: !!prev?.custom, grid: !!grid };
   }).filter(Boolean);
   if (!tabs.length) throw new Error('No rows found in that data.');
+  // A whole-sheet import or sync skips tabs removed in Setup; adding one tab on its own (CSV or paste) brings it back.
+  if (merge) { st.hidden = st.hidden.filter(n => !tabs.some(t => t.name === n)); S.set('hiddenTabs', st.hidden); }
+  else {
+    const kept = tabs.filter(t => !st.hidden.includes(t.name));
+    if (!kept.length) throw new Error('Every tab in that file was removed in Setup. Tap “Bring them back” first.');
+    tabs = kept;
+  }
   let all = tabs;
   if (merge && st.trip) { all = st.trip.tabs.filter(t => !tabs.some(n => n.name === t.name)).concat(tabs); }
   const prim = all.find(t => t.name === primaryName) || (merge && st.trip && all.find(t => t.name === st.trip.primary)) || all.find(t => t.roles.date >= 0) || all[0];
@@ -898,7 +906,7 @@ function tripMatch(text, day) {
     const words = [...new Set((fold(i.title).match(/[a-z]{4,}/g) || []).filter(w => !TK_COMMON.has(w)))];
     if (!words.length) continue;
     const hit = words.filter(w => T.includes(w)), chars = hit.reduce((a, w) => a + w.length, 0), same = !!day && !!i.date && dkey(i.date) === day;
-    if (!(same && chars >= 5) && !(chars >= 10 && hit.length / words.length >= 0.6)) continue;
+    if (!(same && chars >= 4) &&!(chars >= 10 && hit.length / words.length >= 0.6)) continue;
     const score = (same ? 1000 : 0) + chars * hit.length / words.length - i.title.length / 1000;
     if (!best || score > best.score) best = { score, i };
   }
@@ -1003,6 +1011,8 @@ function renderSetup() {
 
   <div class="sec"><h2>${okc(!!t)} Your trip spreadsheet</h2>
    <p class="muted small">${t ? `${esc(t.source)} · ${t.tabs.length} tab${t.tabs.length > 1 ? 's' : ''} · updated ${esc(new Date(t.at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }))}` : 'Not imported yet. Any layout works: dates, times, places, notes, confirmations.'}</p>
+   ${t && t.tabs.length > 1 ? `<p class="small muted" style="margin:10px 0 0">Tabs. Tap ✕ to remove one you don’t need here.</p><div class="tablist" aria-label="Tabs">${t.tabs.map(tb => `<span class="tabpill">${esc(tb.name)}<button data-rmtab="${esc(tb.name)}" aria-label="Remove the ${esc(tb.name)} tab">✕</button></span>`).join('')}</div>` : ''}
+   ${st.hidden.length ? `<p class="small muted" style="margin:4px 0 0">Removed: ${esc(st.hidden.join(', '))}. They stay out when you import or sync again. <button class="linkbtn" data-unhide>Bring them back</button></p>` : ''}
    <label class="f" for="pasteIn">Paste from Google Sheets</label>
    <textarea class="in" id="pasteIn" placeholder="In Google Sheets, select the cells (tap the corner square for all), Copy, then paste here."></textarea>
    <div class="btns"><input class="in" id="pasteName" value="Itinerary" aria-label="Tab name" style="flex:1;min-width:120px"><button class="btn" id="pasteBtn">Import pasted rows</button></div>
@@ -1079,6 +1089,15 @@ document.addEventListener('click', async e => {
   else if (d.goto) show(d.goto);
   else if (d.gostop) goStop(d.gostop, d.label);
   else if (d.tt) { st.tripTab = d.tt; renderTrip(); }
+  else if (d.rmtab && st.trip?.tabs.length > 1) {
+    if (!b.dataset.armed) { b.dataset.armed = '1'; b.classList.add('armed'); b.textContent = 'Remove?'; return; }
+    const n = d.rmtab; st.trip.tabs = st.trip.tabs.filter(t => t.name !== n);
+    if (!st.hidden.includes(n)) st.hidden.push(n); S.set('hiddenTabs', st.hidden);
+    if (st.trip.primary === n) st.trip.primary = (st.trip.tabs.find(t => t.roles.date >= 0) || st.trip.tabs[0]).name;
+    if (st.tripTab === n) st.tripTab = null;
+    itemsMemo = null; S.set('trip', st.trip); renderSetup(); renderNear(); toast(`Removed ${n} from this phone`);
+  }
+  else if (d.unhide !== undefined) { st.hidden = []; S.set('hiddenTabs', []); renderSetup(); toast('Import or sync the sheet again to bring those tabs back'); }
   else if (d.showpast !== undefined) { st.showPast = true; renderTrip(); }
   else if (d.copy) { try { await navigator.clipboard.writeText(d.copy); toast('Copied'); } catch { toast('Couldn’t copy. Long-press to select instead.'); } }
   else if (d.tk) openTicket(d.tk);
