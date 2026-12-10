@@ -168,6 +168,25 @@ textarea.in{min-height:110px;font:14px/1.4 ui-monospace,Menlo,monospace}
 .btns{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
 .file{position:relative;overflow:hidden;display:inline-flex;align-items:center}
 .file input{position:absolute;inset:0;opacity:0;cursor:pointer}
+.file.busy{opacity:.65;pointer-events:none}
+/* Tickets: list cards, and a full-screen viewer over everything (pages stay on white so QR codes scan) */
+.day .chip{margin:0 0 0 auto;align-self:center}
+#v-tickets .day{scroll-margin-top:84px}
+.tkc{display:flex;align-items:center;gap:12px;width:100%;text-align:left;background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:10px;margin-bottom:8px;cursor:pointer}
+.tkc img{width:60px;height:78px;object-fit:cover;object-position:top;border-radius:8px;background:#fff;border:1px solid var(--line);flex:none}
+.tkc b{display:block;font-size:16px;line-height:1.3;margin-bottom:3px}
+.tkv{position:fixed;inset:0;z-index:50;background:var(--bg);overflow-y:auto;overscroll-behavior:contain;display:none}
+.tkv.on{display:block}
+.tkbar{position:sticky;top:0;z-index:1;display:flex;align-items:center;gap:12px;background:var(--green);color:var(--cream);padding:calc(env(safe-area-inset-top) + 8px) max(16px,env(safe-area-inset-right)) 10px max(16px,env(safe-area-inset-left))}
+.tkbar .btn{background:var(--cream);color:var(--green);min-height:38px;flex:none}
+.tkbar b{font:400 23px/1.15 var(--hd);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tkpages,.tkv .tkmeta{max-width:720px;margin:0 auto}
+.tkpages{padding:12px max(12px,env(safe-area-inset-left)) 0 max(12px,env(safe-area-inset-right))}
+.tkpages img{display:block;width:100%;max-width:none;height:auto;background:#fff;border-radius:10px;border:1px solid var(--line);margin-bottom:12px;cursor:zoom-in}
+.tkpages.zoom{overflow-x:auto}
+.tkpages.zoom img{width:250%;cursor:zoom-out}
+.tkhint{margin:0 0 8px}
+.tkv .tkmeta{width:calc(100% - 24px);margin-bottom:calc(24px + env(safe-area-inset-bottom))}
 details{margin-top:10px}summary{cursor:pointer;font-weight:600;min-height:32px}
 .maptab{margin:10px 0;padding:10px;border-radius:12px;background:var(--soft)}
 .roles{display:grid;grid-template-columns:110px minmax(0,1fr);gap:6px 10px;align-items:center;font-size:14px}
@@ -178,7 +197,7 @@ details{margin-top:10px}summary{cursor:pointer;font-weight:600;min-height:32px}
 
 /* Bottom tabs */
 nav.tabs{position:fixed;left:0;right:0;bottom:0;z-index:20;background:var(--card);border-top:1px solid var(--line);padding:0 max(8px,env(safe-area-inset-right)) env(safe-area-inset-bottom) max(8px,env(safe-area-inset-left))}
-nav.tabs .wrap{display:grid;grid-template-columns:repeat(4,1fr)}
+nav.tabs .wrap{display:grid;grid-template-columns:repeat(5,1fr)}
 nav.tabs button{border:0;background:none;height:64px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;font-size:10.5px;font-weight:500;letter-spacing:.1em;text-transform:uppercase;color:var(--sub);cursor:pointer}
 nav.tabs svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
 nav.tabs button.on{color:var(--green2);font-weight:600}
@@ -224,14 +243,19 @@ nav.tabs button.on{color:var(--green2);font-weight:600}
   <div id="askBody"></div>
  </section>
 
+ <section class="view" id="v-tickets" aria-label="Tickets"></section>
+
  <section class="view" id="v-setup" aria-label="Setup"></section>
 </main>
+
+<div class="tkv" id="tkv" role="dialog" aria-modal="true" aria-label="Ticket"></div>
 
 <div class="composer" id="composer"><form class="wrap" id="askForm"><textarea id="askIn" rows="1" placeholder="Ask your travel agent…" enterkeyhint="send"></textarea><button class="btn" id="askBtn">Ask</button></form></div>
 
 <nav class="tabs"><div class="wrap">
  <button data-v="near" class="on"><svg viewBox="0 0 24 24"><path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg>Nearby</button>
  <button data-v="trip"><svg viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>Trip</button>
+ <button data-v="tickets"><svg viewBox="0 0 24 24"><path d="M4.5 6h15A1.5 1.5 0 0 1 21 7.5V10a2 2 0 0 0 0 4v2.5a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 16.5V14a2 2 0 0 0 0-4V7.5A1.5 1.5 0 0 1 4.5 6z"/><path d="M15 6v2.2M15 10.9v2.2M15 15.8V18"/></svg>Tickets</button>
  <button data-v="ask"><svg viewBox="0 0 24 24"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3h11A2.5 2.5 0 0 1 20 5.5v8a2.5 2.5 0 0 1-2.5 2.5H10l-4.5 4v-4h0A2.5 2.5 0 0 1 3 13.5z"/><path d="M8.5 9.5h7"/></svg>Ask</button>
  <button data-v="setup"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>Setup</button>
 </div></nav>

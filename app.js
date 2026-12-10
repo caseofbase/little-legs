@@ -611,7 +611,7 @@ function renderTrip() {
     for (const k of keys) {
       if (past.includes(k) && !st.showPast) continue;
       const list = groups.get(k), d = list[0].date, n = d && firstDay ? Math.round((d - addDays(firstDay, 0)) / 864e5) + 1 : null;
-      body += `<div class="day"><h2>${k === 'zz' ? 'No date' : esc(fmtDay(d))}</h2>${n ? `<span class="muted small">Day ${n}</span>` : ''}${k === tk ? '<span class="badge">Today</span>' : ''}</div>`;
+      body += `<div class="day"><h2>${k === 'zz' ? 'No date' : esc(fmtDay(d))}</h2>${n ? `<span class="muted small">Day ${n}</span>` : ''}${k === tk ? '<span class="badge">Today</span>' : ''}${st.tkDays?.has(k) ? `<button class="chip" data-tkday="${k}">Tickets</button>` : ''}</div>`;
       body += list.map(i => itemHTML(i, k < tk && k !== 'zz')).join('');
     }
   } else body = `<div style="margin-top:8px">${its.map(i => itemHTML(i, false)).join('')}</div>`;
@@ -818,6 +818,173 @@ function renderAsk(scroll) {
 }
 function setAskBtn() { $('#askBtn').textContent = st.busy ? 'Stop' : 'Ask'; }
 
+/* ---------- Tickets: PDFs and screenshots kept on this phone ---------- */
+// Stored in IndexedDB (localStorage is too small). A PDF is drawn into page pictures when it's added,
+// so tickets open offline without a PDF viewer. Nothing here is ever sent anywhere.
+const PDFJS = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@6.5.438/build/';
+const DB = {
+  p: null,
+  open() {
+    return this.p ||= new Promise((res, rej) => {
+      const r = indexedDB.open('ll.tickets', 1);
+      r.onupgradeneeded = () => r.result.createObjectStore('docs', { keyPath: 'id' });
+      r.onsuccess = () => res(r.result); r.onerror = () => { this.p = null; rej(r.error || new Error('Storage is blocked')); };
+    });
+  },
+  async run(mode, fn) {
+    const db = await this.open();
+    return new Promise((res, rej) => {
+      const t = db.transaction('docs', mode), req = fn(t.objectStore('docs'));
+      t.oncomplete = () => res(req?.result); t.onerror = t.onabort = () => rej(t.error || new Error('Couldn’t save on this phone'));
+    });
+  },
+  all() { return this.run('readonly', s => s.getAll()); },
+  get(id) { return this.run('readonly', s => s.get(id)); },
+  put(d) { return this.run('readwrite', s => s.put(d)); },
+  del(id) { return this.run('readwrite', s => s.delete(id)); },
+};
+const tix = { urls: [], open: null, lock: null };
+const tkUrl = b => { const u = URL.createObjectURL(b); tix.urls.push(u); return u; };
+const tkFree = () => { tix.urls.forEach(u => URL.revokeObjectURL(u)); tix.urls = []; };
+const refreshTkDays = () => DB.all().then(ds => { st.tkDays = new Set(ds.map(d => d.date).filter(Boolean)); }).catch(() => {});
+
+let pdfjsP = null;
+async function pdfPages(f) {
+  const lib = await (pdfjsP ||= import(PDFJS + 'pdf.min.mjs').then(m => { m.GlobalWorkerOptions.workerSrc = PDFJS + 'pdf.worker.min.mjs'; return m; })
+    .catch(() => { pdfjsP = null; throw new Error('needs a connection the first time'); }));
+  const task = lib.getDocument({ data: new Uint8Array(await f.arrayBuffer()) }), pages = [];
+  let text = '';
+  try {
+    const doc = await task.promise;
+    for (let i = 1; i <= Math.min(doc.numPages, 30); i++) {
+      const p = await doc.getPage(i), w = p.getViewport({ scale: 1 }).width, vp = p.getViewport({ scale: Math.min(3, 1500 / w) });
+      const c = document.createElement('canvas'); c.width = Math.round(vp.width); c.height = Math.round(vp.height);
+      const ctx = c.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
+      await p.render({ canvas: c, canvasContext: ctx, viewport: vp }).promise;
+      pages.push(await new Promise((res, rej) => c.toBlob(b => b ? res(b) : rej(new Error('couldn’t draw a page')), 'image/jpeg', 0.92)));
+      if (i <= 2) text += (await p.getTextContent()).items.map(t => t.str).join(' ') + '\n';
+      c.width = c.height = 0; p.cleanup();
+    }
+  } finally { task.destroy(); }
+  return { pages, text };
+}
+async function shrink(blob, w) {
+  const img = await createImageBitmap(blob), s = Math.min(1, w / img.width), c = document.createElement('canvas');
+  c.width = Math.round(img.width * s); c.height = Math.round(img.height * s);
+  c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); img.close?.();
+  return new Promise(res => c.toBlob(res, 'image/jpeg', 0.85));
+}
+// Guess the ticket's day from its text: the first date that falls inside the trip (or, with no trip, the first one from today on).
+const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+function ticketDate(text) {
+  const out = [], yr = y => +y < 100 ? 2000 + +y : +y, add = (y, m, d) => { const t = new Date(yr(y), m - 1, +d); if (t.getMonth() === m - 1 && t.getDate() === +d) out.push(t); };
+  for (const m of text.matchAll(/\b(\d{1,2})[/.](\d{1,2})[/.](\d{4}|\d{2})\b/g)) { add(m[3], +m[2], m[1]); add(m[3], +m[1], m[2]); }
+  for (const m of text.matchAll(/\b(\d{4})-(\d{2})-(\d{2})\b/g)) add(m[1], +m[2], m[3]);
+  for (const m of text.matchAll(/\b([a-z]{3})[a-z]*\.?\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(\d{4})\b/gi)) { const i = MONTHS.indexOf(m[1].toLowerCase()); if (i >= 0) add(m[3], i + 1, m[2]); }
+  for (const m of text.matchAll(/\b(\d{1,2})\s+([a-z]{3})[a-z]*\.?,?\s+(\d{4}|\d{2})\b/gi)) { const i = MONTHS.indexOf(m[2].toLowerCase()); if (i >= 0) add(m[3], i + 1, m[1]); }
+  const ds = allItems().flatMap(i => [i.date, i.end]).filter(Boolean).sort((a, b) => a - b);
+  const lo = ds.length ? addDays(ds[0], -1) : addDays(new Date(), 0), hi = ds.length ? addDays(ds[ds.length - 1], 1) : addDays(new Date(), 400);
+  const hit = out.filter(d => d >= lo && d <= hi).sort((a, b) => a - b)[0];
+  return hit ? dkey(hit) : '';
+}
+// Find the trip row a ticket belongs to: the one whose distinctive title words appear in the ticket's text.
+// A row on the ticket's own day wins. This gives a ticket the trip's name for it, and a day when the PDF has none.
+const fold = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+const TK_COMMON = new Set('check checkin checkout ticket tickets train flight hotel message instructions station head from with into home noon morning afternoon evening lunch dinner breakfast visit arrive arrival depart departure leave booking reservation confirm confirmation stay tour book entry entrance and the for'.split(' '));
+function tripMatch(text, day) {
+  const T = fold(text).replace(/\s+/g, ' ');
+  let best = null;
+  for (const i of allItems()) {
+    const words = [...new Set((fold(i.title).match(/[a-z]{4,}/g) || []).filter(w => !TK_COMMON.has(w)))];
+    if (!words.length) continue;
+    const hit = words.filter(w => T.includes(w)), chars = hit.reduce((a, w) => a + w.length, 0), same = !!day && !!i.date && dkey(i.date) === day;
+    if (!(same && chars >= 5) && !(chars >= 10 && hit.length / words.length >= 0.6)) continue;
+    const score = (same ? 1000 : 0) + chars * hit.length / words.length - i.title.length / 1000;
+    if (!best || score > best.score) best = { score, i };
+  }
+  return best?.i || null;
+}
+function ticketName(file, text, row) {
+  if (row) { const t = row.title.replace(/\([^)]*\)/g, ' ').replace(/\s+/g, ' ').trim(); if (t) return t.length > 48 ? t.slice(0, 48) + '…' : t; }
+  const n = file.replace(/\.[^.]+$/, '').replace(/\[[^\]]*\]|\([^)]*\)/g, ' ').replace(/([a-z])([A-Z])/g, '$1 $2')
+    .split(/[\s_\-+]+/).filter(w => w.length > 2 && !/\d|\./.test(w)).join(' ').trim();
+  if ((n.match(/[a-z]/gi) || []).length >= 4) return n.length > 48 ? n.slice(0, 48) + '…' : n;
+  const line = text.split(/\s{2,}|\n/).map(s => s.trim()).find(s => /[a-z]{3}/i.test(s) && s.length <= 48);
+  return line || 'Ticket';
+}
+async function addTickets(files) {
+  let n = 0;
+  for (const f of files) {
+    const isPdf = f.type === 'application/pdf' || /\.pdf$/i.test(f.name), isImg = /^image\//.test(f.type);
+    if (!isPdf && !isImg) { toast(`${f.name}: add PDFs or pictures`); continue; }
+    try {
+      toast(`Adding ${f.name}…`);
+      const { pages, text } = isPdf ? await pdfPages(f) : { pages: [f], text: '' };
+      if (!pages.length) throw new Error('no pages');
+      const day = ticketDate(text), row = text ? tripMatch(text, day) : null;
+      await DB.put({ id: crypto.randomUUID ? crypto.randomUUID() : Date.now() + '-' + Math.random(), name: ticketName(f.name, text, row), date: day || (row?.date ? dkey(row.date) : ''),
+        added: Date.now() + n, file: f, fileName: f.name, type: isPdf ? 'pdf' : 'image', pages, thumb: await shrink(pages[0], 360) });
+      n++;
+    } catch (e) { toast(`Couldn’t add ${f.name}: ${e.message || 'unreadable file'}`); await new Promise(r => setTimeout(r, 1600)); }
+  }
+  if (n) { g(() => navigator.storage?.persist?.()); toast(`Added ${n} ticket${n > 1 ? 's' : ''}. Tap one to check its name and day.`); }
+  await refreshTkDays();
+}
+async function renderTickets() {
+  const el = $('#v-tickets');
+  let docs;
+  try { docs = await DB.all(); } catch { el.innerHTML = `<div class="empty"><h3>Tickets can’t be saved here</h3>This browser is blocking storage. Private browsing does that.</div>`; return; }
+  if (st.view !== 'tickets') return;
+  tkFree(); st.tkDays = new Set(docs.map(d => d.date).filter(Boolean));
+  docs.sort((a, b) => (a.date || '9999').localeCompare(b.date || '9999') || a.added - b.added);
+  let body = '', last = null;
+  for (const d of docs) {
+    const k = d.date || 'zz';
+    if (k !== last) { last = k; body += `<div class="day" data-k="${k}"><h2>${k === 'zz' ? 'No day set' : esc(fmtDay(new Date(k + 'T12:00')))}</h2>${k === dkey(new Date()) ? '<span class="badge">Today</span>' : ''}</div>`; }
+    body += `<button class="tkc" data-tk="${esc(d.id)}"><img src="${tkUrl(d.thumb || d.pages[0])}" alt=""><span><b>${esc(d.name)}</b><span class="small muted">${d.type === 'pdf' ? `PDF · ${d.pages.length} page${d.pages.length > 1 ? 's' : ''}` : 'Picture'}</span></span></button>`;
+  }
+  el.innerHTML = `<div class="askhead"><h2>Tickets</h2><label class="btn file">Add<input type="file" id="tkIn" accept="application/pdf,.pdf,image/*" multiple></label></div>
+   <p class="muted small" style="margin:0 0 6px">Boarding passes, train and museum tickets, bookings. They stay on this phone and open without signal, so add them while you’re online.</p>
+   ${body || `<div class="empty" style="margin-top:14px"><h3>No tickets yet</h3>Tap Add and pick PDFs or screenshots from Files or Photos.</div>`}`;
+  if (st.tkScroll) { $(`#v-tickets .day[data-k="${st.tkScroll}"]`)?.scrollIntoView({ block: 'start' }); st.tkScroll = null; }
+}
+async function openTicket(id) {
+  const d = await DB.get(id); if (!d) return;
+  tix.open = d; const v = $('#tkv');
+  v.innerHTML = `<div class="tkbar"><button class="btn" data-tkclose>Done</button><b>${esc(d.name)}</b></div>
+   <div class="tkpages"><p class="small muted tkhint">Tap a page to zoom in, tap again to fit.</p>${d.pages.map((p, i) => `<img src="${tkUrl(p)}" alt="${esc(d.name)}, page ${i + 1} of ${d.pages.length}">`).join('')}</div>
+   <div class="sec tkmeta"><label class="f" for="tkName">Name</label><input class="in" id="tkName" value="${esc(d.name)}" maxlength="80">
+    <label class="f" for="tkDate">Day</label><input class="in" id="tkDate" type="date" value="${esc(d.date)}">
+    <div class="btns">${navigator.canShare?.({ files: [new File([d.file], d.fileName, { type: d.file.type })] }) ? '<button class="btn alt" id="tkShare">Share or save the original</button>' : `<a class="btn alt" style="display:inline-flex;align-items:center;text-decoration:none" href="${tkUrl(d.file)}" download="${esc(d.fileName)}">Download the original</a>`}
+     <button class="btn danger" id="tkDel">Delete</button></div></div>`;
+  // Tap a page to zoom 2.5x around the tapped spot (QR codes are small on a whole A4 page); tap again to fit.
+  const pg = v.querySelector('.tkpages');
+  pg.onclick = e => {
+    const img = e.target.closest('img'); if (!img) return;
+    const r = img.getBoundingClientRect(), fx = (e.clientX - r.left) / r.width, fy = (e.clientY - r.top) / r.height;
+    const z = pg.classList.toggle('zoom'); pg.scrollLeft = 0;
+    const r2 = img.getBoundingClientRect();
+    if (z) pg.scrollLeft = r2.left + fx * r2.width - e.clientX;
+    v.scrollTop += r2.top + fy * r2.height - e.clientY;
+  };
+  v.classList.add('on'); v.scrollTop = 0; document.body.style.overflow = 'hidden';
+  g(() => navigator.wakeLock?.request('screen').then(l => { tix.lock = l; }).catch(() => {})); // keep the screen on at the gate
+  history.pushState({ tk: 1 }, '');
+}
+function closeTicket(fromHistory) {
+  const v = $('#tkv'); if (!v.classList.contains('on')) return;
+  v.classList.remove('on'); v.innerHTML = ''; document.body.style.overflow = ''; tix.open = null;
+  g(() => tix.lock?.release()); tix.lock = null;
+  if (!fromHistory && history.state?.tk) history.back();
+  if (st.view === 'tickets') renderTickets(); else tkFree();
+}
+window.addEventListener('popstate', () => closeTicket(true));
+async function saveTicket(patch) {
+  if (!tix.open) return;
+  Object.assign(tix.open, patch); await DB.put(tix.open); await refreshTkDays();
+  const b = $('#tkv .tkbar b'); if (b) b.textContent = tix.open.name; toast('Saved on this phone');
+}
+
 /* ---------- Render: Setup ---------- */
 function renderSetup() {
   const s = st.s, t = st.trip, okc = (b, id = '') => `<span class="ok${b ? ' y' : ''}"${id ? ` id="ok-${id}"` : ''}>${b ? '✓' : ''}</span>`;
@@ -876,6 +1043,7 @@ function renderSetup() {
     <li><b>Google</b> receives your searches and the location they’re centred on (and reads your sheet if you use live sync).</li>
     <li><b>Open-Meteo</b> receives rounded coordinates to fetch the weather.</li>
     <li><b>Anthropic</b> receives your question, location, weather, crew notes and the trip spreadsheet, only when you use Ask. Columns that look like passports, cards, passwords or account numbers are never sent.</li>
+    <li><b>Tickets</b> never leave this phone and aren’t shown to the travel agent. Adding a PDF loads a PDF reader (PDF.js) from jsDelivr; the file itself is read on the phone.</li>
    </ul>
    <label class="toggle"><input type="checkbox" data-k="shareSensitive" ${s.shareSensitive ? 'checked' : ''}> Also send confirmation numbers and costs when I Ask</label>
    <div class="btns"><button class="btn danger" id="wipeBtn">Erase everything on this phone</button></div>
@@ -889,7 +1057,7 @@ function show(v) {
   st.view = v;
   $$('.view').forEach(x => x.classList.toggle('on', x.id === 'v-' + v));
   $$('nav.tabs button').forEach(b => b.classList.toggle('on', b.dataset.v === v));
-  if (v === 'trip') renderTrip(); if (v === 'setup') renderSetup(); if (v === 'near') renderNear();
+  if (v === 'trip') renderTrip(); if (v === 'setup') renderSetup(); if (v === 'near') renderNear(); if (v === 'tickets') renderTickets(); else tkFree();
   renderAsk(v === 'ask'); if (v !== 'ask') window.scrollTo(0, 0);
 }
 async function goStop(q, label) {
@@ -913,13 +1081,22 @@ document.addEventListener('click', async e => {
   else if (d.tt) { st.tripTab = d.tt; renderTrip(); }
   else if (d.showpast !== undefined) { st.showPast = true; renderTrip(); }
   else if (d.copy) { try { await navigator.clipboard.writeText(d.copy); toast('Copied'); } catch { toast('Couldn’t copy. Long-press to select instead.'); } }
+  else if (d.tk) openTicket(d.tk);
+  else if (d.tkclose !== undefined) closeTicket();
+  else if (d.tkday) { st.tkScroll = d.tkday; show('tickets'); }
+  else if (b.id === 'tkShare' && tix.open) { const o = tix.open; try { await navigator.share({ files: [new File([o.file], o.fileName, { type: o.file.type })], title: o.name }); } catch (er) { if (er.name !== 'AbortError') toast('Couldn’t share that file'); } }
+  else if (b.id === 'tkDel' && tix.open) {
+    if (!b.dataset.armed) { b.dataset.armed = '1'; b.textContent = 'Tap again to delete'; return; }
+    await DB.del(tix.open.id); await refreshTkDays(); closeTicket(); toast('Deleted');
+  }
   else if (b.id === 'locBtn') useMyLocation();
   else if (b.id === 'newChat') { if (st.busy) askCtrl?.abort(); st.chat = { api: [], view: [] }; S.set('chat', st.chat); renderAsk(); }
   else if (b.id === 'pasteBtn') { try { importTabs([{ name: $('#pasteName').value.trim() || 'Itinerary', rows: parseDelimited($('#pasteIn').value) }], 'Pasted from Google Sheets', null, true); renderSetup(); } catch (er) { toast(er.message); } }
   else if (b.id === 'syncBtn') { b.disabled = true; b.innerHTML = '<span class="spin"></span> Syncing'; try { await liveSync(); } catch (er) { toast(er.message); } renderSetup(); }
   else if (b.id === 'wipeBtn') {
-    if (!b.dataset.armed) { b.dataset.armed = '1'; b.textContent = 'Tap again to erase trip, keys, chats and saved places'; return; }
+    if (!b.dataset.armed) { b.dataset.armed = '1'; b.textContent = 'Tap again to erase trip, keys, chats, saved places and tickets'; return; }
     try { Object.keys(localStorage).filter(k => k.startsWith('ll.')).forEach(k => localStorage.removeItem(k)); } catch {}
+    try { (await DB.open()).close(); DB.p = null; await new Promise(r => { const q = indexedDB.deleteDatabase('ll.tickets'); q.onsuccess = q.onerror = q.onblocked = r; }); } catch {}
     try { (await caches.keys()).forEach(k => caches.delete(k)); } catch {}
     location.reload();
   }
@@ -938,6 +1115,14 @@ document.addEventListener('change', async e => {
   if (d.hdr) { const tb = st.trip.tabs[+d.hdr]; tb.hdr = +el.value; tb.roles = detectRoles(tb.rows, tb.hdr); tb.custom = true; itemsMemo = null; S.set('trip', st.trip); renderSetup(); return; }
   if (d.prim) { st.trip.primary = d.prim; st.tripTab = d.prim; S.set('trip', st.trip); toast('Updated'); return; }
   if (el.id === 'fileIn' && el.files[0]) { try { await importFile(el.files[0]); } catch (er) { toast(er.message || 'Couldn’t read that file'); } renderSetup(); return; }
+  if (el.id === 'tkIn' && el.files.length) {
+    const files = [...el.files], lbl = el.closest('label'); el.value = '';
+    if (lbl) { lbl.classList.add('busy'); lbl.firstChild.textContent = 'Adding…'; }
+    try { await addTickets(files); } catch (er) { toast(er.message || 'Couldn’t add that file'); }
+    if (st.view === 'tickets') renderTickets(); return;
+  }
+  if (el.id === 'tkName') { const v = el.value.trim(); if (v) saveTicket({ name: v.slice(0, 80) }); return; }
+  if (el.id === 'tkDate') { saveTicket({ date: el.value || '' }); return; }
   if (el.id === 'openNow') { st.openNow = el.checked; runSearch(); return; }
   if (el.id === 'nearSel') {
     const v = el.value;
@@ -958,6 +1143,7 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 /* ---------- Start ---------- */
 buildStatic();
 show(!st.s.mapsKey && !st.trip ? 'setup' : 'near');
+refreshTkDays().then(() => { if (st.view === 'trip') renderTrip(); });
 if (st.center) loadWeather();
 g(() => navigator.permissions.query({ name: 'geolocation' }).then(p => { if (p.state === 'granted') useMyLocation(true); }).catch(() => {}));
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) navigator.serviceWorker.register('sw.js').catch(() => {});
