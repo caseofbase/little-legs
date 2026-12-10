@@ -39,6 +39,12 @@ if (st.s.nap) { st.s.rhythm ||= 'Nap ' + st.s.nap; delete st.s.nap; } // the old
 const saveSettings = () => S.set('settings', st.s);
 
 let toastT;
+// Clipboard API first; the older select-and-copy route covers browsers that block it.
+async function copyText(s) {
+  try { await navigator.clipboard.writeText(s); return true; } catch {}
+  try { const a = document.createElement('textarea'); a.value = s; a.readOnly = true; a.style.cssText = 'position:fixed;top:0;opacity:0';
+    document.body.appendChild(a); a.select(); a.setSelectionRange(0, s.length); const ok = document.execCommand('copy'); a.remove(); return ok; } catch { return false; }
+}
 function toast(m) { const t = $('#toast'); t.textContent = m; t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), 2800); }
 
 /* ---------- Units, distance, time ---------- */
@@ -486,7 +492,7 @@ function todayStops() {
 /* ---------- Render: Nearby ---------- */
 function buildStatic() {
   $('#cats').innerHTML = CATS.map(c => `<button class="cat" data-cat="${c.id}"><svg viewBox="0 0 24 24" aria-hidden="true">${IC[c.id]}</svg>${esc(c.label)}</button>`).join('');
-  $('#rangeSeg').innerHTML = Object.entries(RANGES).map(([k, r]) => `<button data-r="${k}">${r.label.replace(/^(\d+ min) /, '$1<br>')}</button>`).join('');
+  $('#rangeSeg').innerHTML = Object.entries(RANGES).map(([k, r]) => `<button data-r="${k}" aria-label="${r.label}">${r.label.replace(/^(\d+ min) /, '$1<br>')}</button>`).join('');
 }
 function renderNear() {
   const stops = todayStops(), sel = $('#nearSel'), c = st.center;
@@ -1092,8 +1098,8 @@ document.addEventListener('click', async e => {
   else if (d.cabify) {
     // Cabify has no link that opens a ride with the destination filled in, so copy the address to paste there.
     const p = placeCache.get(d.cabify) || st.saved.find(s => s.id === d.cabify), t = p ? [p.name, p.addr].filter(Boolean).join(', ') : '';
-    try { await navigator.clipboard.writeText(t); toast(`Address copied${p?.km != null ? ` (about ${driveMin(p.km)} min by car)` : ''}. Open Cabify and paste it as your destination.`); }
-    catch { toast(t || 'Couldn’t copy the address'); }
+    if (t && await copyText(t)) toast(`Address copied${p?.km != null ? ` (about ${driveMin(p.km)} min by car)` : ''}. Open Cabify and paste it as your destination.`);
+    else toast(t || 'Couldn’t copy the address');
   }
   else if (d.sug) sendAsk(d.sug);
   else if (d.goto) show(d.goto);
@@ -1109,7 +1115,7 @@ document.addEventListener('click', async e => {
   }
   else if (d.unhide !== undefined) { st.hidden = []; S.set('hiddenTabs', []); renderSetup(); toast('Import or sync the sheet again to bring those tabs back'); }
   else if (d.showpast !== undefined) { st.showPast = true; renderTrip(); }
-  else if (d.copy) { try { await navigator.clipboard.writeText(d.copy); toast('Copied'); } catch { toast('Couldn’t copy. Long-press to select instead.'); } }
+  else if (d.copy) toast(await copyText(d.copy) ? 'Copied' : 'Couldn’t copy. Long-press to select instead.');
   else if (d.tk) openTicket(d.tk);
   else if (d.tkclose !== undefined) closeTicket();
   else if (d.tkday) { st.tkScroll = d.tkday; show('tickets'); }
