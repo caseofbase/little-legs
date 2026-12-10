@@ -3,7 +3,7 @@
 A private travel helper for your phone, built for travelling with a toddler.
 
 - **Trip**: your travel spreadsheet, grouped by day, with today highlighted. Copy confirmation numbers, open links, and jump to "toddler stuff nearby" from any stop.
-- **Nearby**: one tap for playgrounds, parks, indoor play, kids' museums, zoos and aquariums, libraries, splash pads and beaches, family food, coffee, restrooms, pharmacies and groceries. Results show walking time at toddler pace, open/closing-soon, and Google's kid-friendly, restroom and step-free flags. When rain is coming it highlights indoor options; when it's hot, water play. Search from where you are, a stop on today's plan, or any address.
+- **Nearby**: one tap for playgrounds, indoor play, museums, zoos and aquariums, libraries, coffee and treats, Christmas (markets, nativity scenes, ice rinks), and pharmacies and groceries. Pick how far: a 10 minute walk, a 10 minute drive, 20 minutes on transit, or anywhere. Each place shows a rough time for that choice, open/closing-soon, and Google's kid-friendly, restroom and step-free flags. **Cabify** copies the place's address to paste into the Cabify app (Cabify has no public link or API for starting a ride from another app). When rain is coming it highlights indoor options. Search from where you are, a stop on today's plan, or any address.
 - **Tickets**: boarding passes, train and museum tickets and booking PDFs, kept on the phone and readable with no signal. Each PDF is turned into page pictures when you add it, so QR codes open instantly at the gate. The app guesses each ticket's day from the text, and the Trip view shows a Tickets button on those days. The screen stays on while a ticket is open.
 - **Ask**: a personal travel agent (Claude). It knows your plan, where you are and the weather, searches Google Maps for real places, and searches the web for events ("toddler events this weekend near the hotel").
 
@@ -64,7 +64,7 @@ Create an API key at console.anthropic.com (API keys) and set a monthly spend li
 
 ## Good to know
 
-- Google Maps doesn't list events, so the Events button uses Ask (web search) or opens a Google search.
+- Google Maps doesn't list events. For those, use Ask, which can search the web.
 - Keys typed in Setup sit in the phone's app storage. Anyone who can unlock your phone and open the app could read them, so keep the spend limit and budget alert on.
 - Trip view, saved places and tickets work offline. Searching, Ask and adding a PDF ticket need a connection.
 - Add tickets inside the installed app (not in Safari), since on iPhone the two keep separate storage. Keep the originals in your email or Files too: if the phone runs very low on space, the system can clear a web app's storage.
