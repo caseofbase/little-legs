@@ -190,7 +190,7 @@ async function geocode(q) {
   G[q] = r; S.set('geo', G); return r;
 }
 const dirUrl = p => `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(p.name + (p.addr ? ', ' + p.addr : ''))}` +
-  (p.id && !p.id.startsWith('pick-') ? `&destination_place_id=${encodeURIComponent(p.id)}` : '') + (travelMode(p.km) ? `&travelmode=${{ walk: 'walking', drive: 'driving', transit: 'transit' }[travelMode(p.km)]}` : '');
+  ((pid => pid ? `&destination_place_id=${encodeURIComponent(pid)}` : '')(p.gid || (/^(pick|todo)[-:]/.test(p.id || '') ? '' : p.id))) + (travelMode(p.km) ? `&travelmode=${{ walk: 'walking', drive: 'driving', transit: 'transit' }[travelMode(p.km)]}` : '');
 const searchUrl = q => `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(q)}`;
 
 /* ---------- Location & weather ---------- */
@@ -404,6 +404,7 @@ function importTabs(raw, source, primaryName, merge) {
   st.trip = { tabs: all, source, at: Date.now(), primary: prim.name };
   st.tripTab = prim.name; itemsMemo = null;
   if (!S.set('trip', st.trip)) toast('That trip is too big to keep on this device; it will be gone after you close the app.');
+  mergeTodo();
   const n = tabs.reduce((a, t) => a + t.rows.length - t.hdr - 1, 0);
   toast(`Imported ${n} rows from ${tabs.length} tab${tabs.length > 1 ? 's' : ''}`);
   renderNear();
@@ -575,7 +576,8 @@ function cardHTML(p, i, opt = {}) {
     <div class="acts"><a class="go" href="${esc(dirUrl(p))}" target="_blank" rel="noopener">Directions</a>
       <a href="${esc(cabifyUrl(p))}" data-cabify="${esc(p.id)}" aria-label="Open Cabify to ${esc(p.name)} (also copies the address)">Cabify</a>
       ${safeUrl(p.web) ? `<a href="${esc(safeUrl(p.web))}" target="_blank" rel="noopener">Website</a>` : ''}
-      <button data-save="${esc(p.id)}" class="${saved ? 'saved' : ''}">${saved ? 'Saved' : 'Save'}</button>
+      ${opt.todo ? `<a href="${esc(safeUrl(p.url) || searchUrl([p.name, p.addr].filter(Boolean).join(', ')))}" target="_blank" rel="noopener">Map</a>
+      <button data-save="${esc(p.id)}" data-arm>Remove</button>` : `<button data-save="${esc(p.id)}" class="${saved ? 'saved' : ''}">${saved ? 'Saved' : 'Save'}</button>`}
       ${st.s.aiPass && opt.ask !== false ? `<button data-askp="${esc(p.id)}">Ask</button>` : ''}</div></div></article>`;
 }
 let searchSeq = 0;
@@ -617,11 +619,12 @@ async function drawMap() {
 function toggleSave(id) {
   const p = placeCache.get(id) || st.saved.find(s => s.id === id); if (!p) return;
   const i = st.saved.findIndex(s => s.id === id);
-  if (i >= 0) st.saved.splice(i, 1);
-  else st.saved.unshift({ id: p.id, name: p.name, type: p.type, addr: p.addr, lat: p.lat, lng: p.lng, url: p.url, at: Date.now() });
-  S.set('saved', st.saved);
+  const marks = q => [q.id, ...namesOf(q).map(k => 'n:' + k)], G = goneSet();
+  if (i >= 0) { const [r] = st.saved.splice(i, 1); marks(r).forEach(m => G.add(m)); }
+  else { st.saved.unshift({ id: p.id, name: p.name, type: p.type, addr: p.addr, lat: p.lat, lng: p.lng, url: p.url, at: Date.now() }); marks(p).forEach(m => G.delete(m)); }
+  S.set('saved', st.saved); S.set('savedGone', [...G]);
   $$(`[data-save="${CSS.escape(id)}"]`).forEach(b => { b.classList.toggle('saved', i < 0); b.textContent = i < 0 ? 'Saved' : 'Save'; });
-  toast(i < 0 ? 'Saved to your trip' : 'Removed from saved');
+  toast(i < 0 ? `Added to ${listName()}` : `Removed from ${listName()}`);
   if (st.view === 'trip') renderTrip();
 }
 
@@ -633,23 +636,134 @@ function baseFor(k) {
   return { night: s.find(x => x.from <= k && k < x.to), arrive: s.find(x => x.from === k), leave: s.find(x => x.to === k) };
 }
 function baseHTML(k) {
-  const { night, arrive, leave } = baseFor(k), b = night || leave;
+  const { night, leave } = baseFor(k), b = night || leave;
   if (!b) return '';
-  const row = (h, v) => `<div class="bt"><span>${h}</span>${esc(v)}</div>`, q = b.where || b.name;
+  const q = b.where || b.name;
   locateStop(q); // a hotel without coordinates is looked up once, so its count shows without a tap
+  // Check-in and check-out times are rows of the plan itself, in time order (see stayTimes).
   return `<div class="base"><div class="bk">Home base${b.city ? ' · ' + esc(b.city) : ''}</div><div class="bn">${esc(b.name)}</div>
-    ${leave ? row('Check-out', leave === b ? leave.checkOut : `${leave.name}: ${leave.checkOut}`) : ''}${arrive ? row('Check-in', arrive.checkIn) : ''}
-    ${arrive?.note ? `<p class="bnote">${esc(arrive.note)}</p>` : ''}
     <div><a class="chip" href="${esc(searchUrl(q))}" target="_blank" rel="noopener">Map</a> ${snearBtn(q, 'base ' + k)}</div>${snearPanel(q, 'base ' + k)}</div>`;
 }
 // Places picked before the trip also come with the booking details. Each set is added to Saved once, so a
 // place removed from Saved stays removed.
 function mergeSaved(sv) {
   if (!sv?.places?.length || S.get('savedRev', 0) >= sv.rev) return;
-  const have = new Set(st.saved.map(p => p.id));
-  st.saved.push(...sv.places.filter(p => p.id && !have.has(p.id)).map(p => ({ ...p, at: Date.now() })));
+  const G = goneSet();
+  for (const p of sv.places) {
+    if (!p.id || G.has(p.id)) continue;
+    const at = st.saved.findIndex(s => s.id === p.id);
+    if (at >= 0) { st.saved[at] = { ...st.saved[at], ...p }; continue; } // a newer set updates what's there
+    const dup = st.saved.findIndex(s => s.from === 'sheet' && dupOf(p, [s]) >= 0); // the same place, from the sheet's to-do tab
+    if (dup >= 0) st.saved[dup] = { ...p, at: st.saved[dup].at }; else st.saved.push({ ...p, at: Date.now() });
+  }
   S.set('saved', st.saved); S.set('savedRev', sv.rev);
 }
+/* ---------- To do: the trip's one list of places ---------- */
+// The sheet's to-do tab and the places saved in Nearby are one list, kept in st.saved and shown where that tab was.
+// Its rows join the list whenever the trip is imported or opened. A place removed from the list stays removed:
+// its id and names are remembered, so neither the sheet nor the booking details bring it back.
+const TODO_RX = /^\s*(to.?do|things to do|ideas|wish ?list|saved)\b/i;
+const todoTab = () => st.trip?.tabs.find(t => TODO_RX.test(t.name) && t.name !== st.trip.primary);
+const listName = () => todoTab()?.name || 'Saved';
+const nkey = s => fold(s).replace(/[^a-z0-9]+/g, ' ').trim();
+const namesOf = p => [p.name, ...[].concat(p.alias || [])].map(nkey).filter(Boolean);
+const sameThing = (a, b) => a === b || (Math.min(a.length, b.length) >= 6 && (a.includes(b) || b.includes(a)));
+const dupOf = (p, list) => { const ks = namesOf(p); return list.findIndex(s => s !== p && namesOf(s).some(a => ks.some(b => sameThing(a, b)))); };
+const goneSet = () => new Set(S.get('savedGone', []));
+const shortDay = d => fmtDay(d).replace(/^\w+,? /, '');
+// "Dec 17–20", "Dec 17 at 5:30 PM", "10:00 AM", "Timed tickets": the list's When, as the sheet said it.
+const whenOf = i => i.date ? `${shortDay(i.date)}${i.end ? '–' + (i.end.getMonth() === i.date.getMonth() ? i.end.getDate() : shortDay(i.end)) : ''}${i.time ? ' at ' + i.time : ''}`
+  : i.time || (i.extra.find(([h]) => /when|date|time/i.test(h)) || [])[1] || '';
+function mergeTodo() {
+  const tab = todoTab(); if (!tab) return;
+  const G = goneSet(), keep = new Set(); let changed = false;
+  for (const i of tabItems(tab)) {
+    if (!i.title) continue;
+    const k = nkey(i.title), id = 'todo:' + k; keep.add(id);
+    const hood = (i.extra.find(([h]) => /neighbou?rhood|area|district|barrio|barri/i.test(h)) || [])[1] || '';
+    const p = { id, name: i.title, type: i.kind, addr: [...new Set([hood, i.city].filter(Boolean))].join(', '), q: [...new Set([i.title, hood, i.city].filter(Boolean))].join(', '),
+      when: whenOf(i), note: i.notes, web: i.link, url: i.map, from: 'sheet' };
+    if (G.has(id) || G.has('n:' + k)) continue;
+    const at = st.saved.findIndex(s => s.id === id);
+    if (at >= 0) { const o = st.saved[at]; if (o.name !== p.name || o.when !== p.when || o.note !== p.note) { st.saved[at] = { ...o, ...p }; changed = true; } continue; }
+    if (dupOf(p, st.saved) >= 0) continue; // already on the list, saved in Nearby or with the booking details
+    st.saved.push({ ...p, at: Date.now() }); changed = true;
+  }
+  // A row taken out of the sheet leaves the list too (only rows that came from the sheet).
+  const n = st.saved.length; st.saved = st.saved.filter(p => p.from !== 'sheet' || keep.has(p.id)); changed ||= st.saved.length !== n;
+  if (changed) S.set('saved', st.saved);
+}
+// Rows from the sheet have a name, not a map position. Each is looked up once (when there's a Maps key), so it
+// gets a pin, walk times and the 15-minute check.
+const locBusy = new Set(), locFail = new Set();
+async function locateSaved() {
+  if (!mapsKey()) return;
+  const todo = st.saved.filter(p => p.lat == null && p.q && !locBusy.has(p.id) && !locFail.has(p.id));
+  if (!todo.length) return;
+  todo.forEach(p => locBusy.add(p.id));
+  let maps; try { maps = await gmaps(); } catch { todo.forEach(p => locBusy.delete(p.id)); return; }
+  const { Place } = await maps.importLibrary('places');
+  for (const p of todo) {
+    try {
+      const req = { textQuery: p.q, fields: ['id', 'displayName', 'location', 'formattedAddress', 'googleMapsURI', 'primaryTypeDisplayName'], maxResultCount: 1 };
+      const { places: ps } = await Place.searchByText(req), r = ps?.[0];
+      if (!r) throw 0;
+      const s = st.saved.find(x => x.id === p.id);
+      if (s) Object.assign(s, { lat: r.location.lat(), lng: r.location.lng(), gid: r.id, addr: g(() => r.formattedAddress) || s.addr, url: s.url || safeUrl(g(() => r.googleMapsURI)), type: s.type || g(() => r.primaryTypeDisplayName) || '' });
+    } catch { locFail.add(p.id); }
+    locBusy.delete(p.id);
+  }
+  S.set('saved', st.saved);
+  if (st.view === 'trip') renderTrip();
+}
+// The list on a map: numbered pins that match the cards. It opens on the city you're in (or tonight's hotel).
+let tdMap, tdEl, tdMarks = [];
+async function drawTodoMap() {
+  const slot = $('#tdslot'); if (!slot) return;
+  tdEl ||= Object.assign(document.createElement('div'), { id: 'tdmap' });
+  slot.replaceWith(tdEl);
+  if (!mapsKey()) { tdEl.innerHTML = '<p class="muted" style="padding:16px">The map needs the Google Maps key.</p>'; return; }
+  try {
+    const maps = await gmaps(), { Map } = await maps.importLibrary('maps'), { AdvancedMarkerElement } = await maps.importLibrary('marker');
+    const hb = (b => b.night || b.leave)(baseFor(dkey(new Date()))), ref = st.center || (hb && posFor(hb.where || hb.name));
+    const pts = st.saved.map((p, i) => ({ p, i })).filter(x => x.p.lat != null), c0 = ref || pts[0]?.p;
+    if (!c0) { tdEl.innerHTML = '<p class="muted" style="padding:16px">None of these are on the map yet.</p>'; return; }
+    if (!tdMap) tdEl.innerHTML = '';
+    tdMap ||= new Map(tdEl, { center: { lat: c0.lat, lng: c0.lng }, zoom: 13, mapId: 'DEMO_MAP_ID', disableDefaultUI: true, zoomControl: true, clickableIcons: false, gestureHandling: 'greedy' });
+    tdMarks.forEach(m => { m.map = null; }); tdMarks = [];
+    if (ref) { const me = document.createElement('div'); me.className = 'me'; tdMarks.push(new AdvancedMarkerElement({ map: tdMap, position: { lat: ref.lat, lng: ref.lng }, content: me, title: st.center?.label || hb?.name })); }
+    for (const { p, i } of pts) {
+      const d = document.createElement('div'); d.className = 'pin'; d.textContent = i + 1;
+      const mk = new AdvancedMarkerElement({ map: tdMap, position: { lat: p.lat, lng: p.lng }, content: d, title: p.name });
+      mk.addListener('click', () => document.getElementById('pc-' + p.id)?.scrollIntoView({ behavior: 'smooth', block: 'center' }));
+      tdMarks.push(mk);
+    }
+    const close = ref ? pts.filter(x => hav(ref, x.p) <= 25) : [], show = close.length ? close : pts, b = new maps.LatLngBounds();
+    show.forEach(x => b.extend({ lat: x.p.lat, lng: x.p.lng })); if (ref && close.length) b.extend({ lat: ref.lat, lng: ref.lng });
+    if (show.length > 1) tdMap.fitBounds(b, 40); else if (show.length) { tdMap.setCenter({ lat: show[0].p.lat, lng: show[0].p.lng }); tdMap.setZoom(15); }
+  } catch (e) { toast(e.message === 'NOKEY' ? 'Add your Google Maps key in Setup' : e.message); }
+}
+// Check-in and check-out go into the plan at their times. A plan row that already is that stay on its first day,
+// or already says it's the check-in (or check-out), takes the time instead of getting a second row.
+const clockOf = v => { const m = String(v || '').match(TIME_RX); return m ? m[0].replace(/^(noon|midday)$/i, 'Noon') : String(v || ''); };
+const STAY_WORD = /^(hotels?|apartments?|apartamentos?|flats?|suites?|hostel|resort|the|and)$/;
+function stayTimes(its, tab, moved) {
+  for (const s of stays()) {
+    const sig = nkey(s.name).split(' ').filter(w => w.length >= 4 && !STAY_WORD.test(w)), q = s.where || s.name;
+    const mine = i => sig.some(w => nkey(`${i.title} ${i.location}`).includes(w));
+    const addr = s.where && !nkey(s.where).startsWith(nkey(s.name)) ? s.where : '';
+    for (const [day, verb, when, rx] of [[s.from, 'Check-in', s.checkIn, /check.?in|arriv/i], [s.to, 'Check-out', s.checkOut, /check.?out|leave|depart/i]]) {
+      if (!when) continue;
+      const clock = clockOf(when), kind = verb + (clock !== when ? ' · ' + when.replace(/^[A-Z](?=[a-z])/, c => c.toLowerCase()) : '');
+      const note = verb === 'Check-in' ? s.note || '' : '';
+      const row = its.find(i => !i.loose && !i.float && i.date && dkey(i.date) === day && mine(i) && (rx.test(i.title) || (verb === 'Check-in' && isStay(i) && !moved(i))));
+      if (row) { Object.assign(row, { time: clock, kind, float: true, nosnear: true, notes: [row.notes, note].filter(Boolean).join(' ') }); continue; }
+      its.push({ tab: tab.name, date: new Date(day + 'T00:00'), end: null, time: clock, kind, title: s.name, location: addr, city: s.city || '', map: addr ? '' : searchUrl(q),
+        q, notes: note, conf: '', link: '', cost: '', extra: [], float: true, nosnear: true });
+    }
+  }
+}
+
 
 // Saved places within a 15-minute walk (toddler pace) of a plan stop or hotel. Hotels with coordinates in the
 // booking details need no lookup; other stops are found once with Google Maps, and geocode keeps them on the phone.
@@ -696,10 +810,13 @@ function renderTrip() {
     el.innerHTML = `<div class="empty"><h3>Bring in your trip spreadsheet</h3>Paste it, upload a CSV or Excel file, or sync it live from Google Sheets. It stays on this phone.<br><button class="btn" data-goto="setup" style="margin-top:12px">Import my trip</button></div>${savedHTML()}`;
     return;
   }
-  const names = st.trip.tabs.map(t => t.name);
-  if (!st.tripTab || (st.tripTab !== '__saved' && !names.includes(st.tripTab))) st.tripTab = st.trip.primary;
-  const seg = `<div class="seg tripbar" role="tablist">${names.map(n => `<button data-tt="${esc(n)}" class="${n === st.tripTab ? 'on' : ''}">${esc(n)}</button>`).join('')}<button data-tt="__saved" class="${st.tripTab === '__saved' ? 'on' : ''}">Saved (${st.saved.length})</button></div>`;
-  if (st.tripTab === '__saved') { el.innerHTML = seg + savedHTML(true); return; }
+  const td = todoTab(), names = st.trip.tabs.map(t => t.name === td?.name ? '__saved' : t.name);
+  if (!td) names.push('__saved');
+  if (st.tripTab === td?.name) st.tripTab = '__saved';
+  if (!st.tripTab || !names.includes(st.tripTab)) st.tripTab = st.trip.primary;
+  const lbl = n => n === '__saved' ? `${listName()} (${st.saved.length})` : n;
+  const seg = `<div class="seg tripbar" role="tablist">${names.map(n => `<button data-tt="${esc(n)}" class="${n === st.tripTab ? 'on' : ''}">${esc(lbl(n))}</button>`).join('')}</div>`;
+  if (st.tripTab === '__saved') { el.innerHTML = seg + savedHTML(true); if (st.tdMode === 'map') drawTodoMap(); return; }
   const tab = st.trip.tabs.find(t => t.name === st.tripTab), its = tabItems(tab).filter(i => i.title || i.extra.length);
   const now = new Date(), tk = dkey(now), dated = tab.roles.date >= 0 && its.some(i => i.date);
   const near = !/book|reserv|confirm/i.test(tab.name); // a bookings list (flights, trains, hotels) gets no "Saved places nearby" button
@@ -718,12 +835,14 @@ function renderTrip() {
     if (st.s.showDetails) its.push(...loose.map(e => ({ tab: tab.name, date: new Date(e.date + 'T00:00'), end: null, time: e.time || '', kind: e.kind || '', title: e.title,
       location: '', city: '', map: '', q: '', notes: '', conf: '', link: '', cost: '', extra: [], det: [e], loose: true })));
   }
+  if (baseOn) its.forEach(i => { if (isStay(i)) i.nosnear = true; }); // each night's Home base box has the hotel's saved-places button
   if (dated) {
     // While the trip is on, it opens at today: earlier days fold away behind a button, and a stay that began
     // earlier but runs through today (a hotel, a rental) moves up to today so it isn't hidden with its first day.
     const firstDay = its.reduce((m, i) => i.date && (!m || i.date < m) ? i.date : m, null);
     const lastKey = its.reduce((m, i) => { const k = i.date ? dkey(i.end || i.date) : ''; return k > m ? k : m; }, '');
     const during = dkey(firstDay) <= tk && tk <= lastKey;
+    if (baseOn) stayTimes(its, tab, i => during && i.end && dkey(i.date) < tk && dkey(i.end) >= tk);
     const groups = new Map(), add = (k, i) => { if (!groups.has(k)) groups.set(k, []); if (i) groups.get(k).push(i); };
     if (during) add(tk);
     // Every hotel night is a day of the trip, even with nothing planned, so its home base shows.
@@ -743,11 +862,12 @@ function renderTrip() {
   } else body = `<div style="margin-top:8px">${its.map(i => itemHTML(i, false, near)).join('')}</div>`;
   el.innerHTML = seg + (body || '<p class="muted">This tab is empty.</p>') + `<p class="small muted" style="margin-top:18px">From ${esc(st.trip.source)}, ${esc(new Date(st.trip.at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }))}. Columns look wrong? Fix them in Setup.</p>`;
 }
-// Puts booking details that stand on their own in time order among the day's plan items, which keep their order.
+// Puts booking details that stand on their own, and check-in and check-out rows, in time order among the day's
+// plan items, which keep their order.
 function byTime(list) {
-  const out = list.filter(i => !i.loose);
-  for (const l of list.filter(i => i.loose)) {
-    const t = timeMin(l.time), at = t == null ? -1 : out.findIndex(i => timeMin(i.time) != null && timeMin(i.time) > t);
+  const fl = i => i.loose || i.float, out = list.filter(i => !fl(i));
+  for (const l of list.filter(fl)) {
+    const t = timeMin(l.time), at = t == null ? -1 : out.findIndex(i => timeMin(i.time) != null && (l.float ? timeMin(i.time) >= t : timeMin(i.time) > t)); // a check-out goes before a flight at the same time
     if (at < 0) out.push(l); else out.splice(at, 0, l);
   }
   return out;
@@ -756,7 +876,7 @@ const detHTML = (e, bare) => `<div class="det">${bare ? '' : `<div class="dk">${
   ${e.facts?.length ? `<dl>${e.facts.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>` : ''}${e.notes ? `<p>${esc(e.notes)}</p>` : ''}
   ${e.where || e.conf ? `<div>${e.where ? `<a class="chip" href="${esc(searchUrl(e.where))}" target="_blank" rel="noopener">Map</a> ` : ''}${e.conf ? `<button class="chip" data-copy="${esc(e.conf)}">${esc(e.conf)} · copy</button>` : ''}</div>` : ''}</div>`;
 // A row that only names a city gets no saved-places button: a walk from the middle of town says little.
-const snearOk = i => i.q && !(i.q === i.city && !i.location);
+const snearOk = i => i.q && !i.nosnear && !(i.q === i.city && !i.location);
 function itemHTML(i, past, near = true, k = '') {
   const t = i.end ? `${fmtDay(i.date).replace(/^\w+, /, '')}–${fmtDay(i.end).replace(/^\w+, /, '')}` : '';
   return `<div class="it${past ? ' past' : ''}"><div class="tm">${esc(i.time || (isStay(i) ? 'Stay' : ''))}</div><div>
@@ -771,10 +891,16 @@ function itemHTML(i, past, near = true, k = '') {
     ${near && snearOk(i) ? snearPanel(i.q, k) : ''}
   </div></div>`;
 }
+// The to-do list: one list, not by day. Each place has directions, a map link and Remove; Map shows them all.
 function savedHTML(full) {
-  if (!st.saved.length) return full ? '<p class="muted" style="margin-top:14px">Tap Save on any place to keep it here.</p>' : '';
+  if (!st.saved.length) return full ? '<p class="muted" style="margin-top:14px">Tap Save on any place in Nearby to add it here.</p>' : '';
+  locateSaved();
   const list = st.saved.map(p => ({ ...p, km: st.center && p.lat != null ? hav(st.center, p) : null }));
-  return `${full ? '' : '<h2 style="margin:22px 0 10px">Saved places</h2>'}<div class="list" style="margin-top:10px">${list.map(p => cardHTML(p, null)).join('')}</div>`;
+  if (!full) return `<h2 style="margin:22px 0 10px">${esc(listName())}</h2><div class="list" style="margin-top:10px">${list.map(p => cardHTML(p, null, { todo: true })).join('')}</div>`;
+  const off = list.filter(p => p.lat == null).length, m = st.tdMode === 'map';
+  return `<div class="rhead"><div class="small muted">${list.length} place${list.length > 1 ? 's' : ''}${off ? ` · ${off} not on the map yet` : ''}. Save more in Nearby.</div>
+    <div class="seg" style="flex:none"><button data-tdmode="list" class="${m ? '' : 'on'}">List</button><button data-tdmode="map" class="${m ? 'on' : ''}">Map</button></div></div>
+    ${m ? '<div id="tdslot"></div>' : ''}<div class="list">${list.map((p, i) => cardHTML(p, m ? i : null, { todo: true })).join('')}</div>`;
 }
 
 /* ---------- Ask: the travel agent ---------- */
@@ -800,6 +926,7 @@ function tripText() {
   if (!st.trip) return '(No trip spreadsheet imported yet.)';
   let out = `Imported from ${st.trip.source} on ${new Date(st.trip.at).toLocaleDateString()}.\n`;
   for (const t of st.trip.tabs) {
+    if (t === todoTab()) continue; // its places are listed under "Places they saved"
     const H = t.rows[t.hdr] || [], hide = new Set(t.roles.sens || []);
     if (!st.s.shareSensitive) { ['conf', 'cost'].forEach(k => t.roles[k] >= 0 && hide.add(t.roles[k])); (t.roles.money || []).forEach(i => hide.add(i)); }
     out += `\n## Tab: ${t.name}\n`;
@@ -814,7 +941,7 @@ function tripText() {
     for (const s of stays()) out += `- Nights from ${s.from} until the morning of ${s.to}: ${s.name}, ${s.where || s.city}. Check-in: ${s.checkIn}. Check-out: ${s.checkOut}.${s.note ? ' ' + s.note : ''}\n`;
   }
   if (st.saved.length) {
-    out += '\n## Places they saved\n';
+    out += `\n## Places they saved (their ${listName()} list)\n`;
     for (const p of st.saved) out += `- ${p.name}${p.type ? ' (' + p.type + ')' : ''}${p.addr ? ', ' + p.addr : ''}${p.when ? '. When: ' + p.when : ''}${p.note ? '. ' + p.note : ''}\n`;
   }
   if (out.length > 150000) out = out.slice(0, 150000) + '\n[The trip data is longer than this and was cut off here.]';
@@ -1266,7 +1393,8 @@ document.addEventListener('click', async e => {
   else if (d.cat) { st.cat = st.cat === d.cat ? null : d.cat; st.query = ''; $('#qIn').value = ''; renderNear(); runSearch(); if (st.cat) toResults(); }
   else if (d.r) { st.range = d.r; S.set('range', d.r); renderNear(); runSearch(); }
   else if (d.mode) { st.mode = d.mode; renderResults(); }
-  else if (d.save) toggleSave(d.save);
+  else if (d.save) { if (d.arm !== undefined && !b.dataset.armed) { b.dataset.armed = '1'; b.textContent = 'Tap again to remove'; return; } toggleSave(d.save); }
+  else if (d.tdmode) { st.tdMode = d.tdmode; renderTrip(); }
   else if (d.askp) { const p = placeCache.get(d.askp) || st.saved.find(s => s.id === d.askp); show('ask'); $('#askIn').value = `Is ${p?.name || 'this place'} a good idea for us right now? Anything to know with a toddler?`; $('#askIn').focus(); }
   else if (d.cabify) {
     // The link itself opens Cabify; copy the address too, in case Cabify doesn't fill in the destination.
@@ -1368,6 +1496,7 @@ async function loadDetails(fromSetup) {
 // The header's height, for sticky offsets (the side-by-side map on big screens, scroll targets).
 g(() => new ResizeObserver(([e]) => document.documentElement.style.setProperty('--hh', Math.round(e.target.offsetHeight) + 'px')).observe($('header')));
 buildStatic();
+mergeTodo();
 show(!mapsKey() && !st.trip ? 'setup' : 'near');
 loadDetails();
 refreshTkDays().then(() => { if (st.view === 'trip') renderTrip(); });
