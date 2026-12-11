@@ -80,6 +80,7 @@ main{padding:16px max(16px,env(safe-area-inset-left)) calc(96px + env(safe-area-
 .cat svg{width:26px;height:26px;stroke:var(--blue2);fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .cat.on{background:var(--blue);border-color:var(--blue);color:var(--cream)}.cat.on svg{stroke:var(--cream)}
 .cat.hi{box-shadow:inset 0 0 0 2px var(--coral)}
+.cat small{display:block;margin-top:-3px;font:400 10px/1.2 var(--mono);color:var(--sub)}.cat.on small{color:var(--cream)}
 .search{display:flex;gap:8px;margin-bottom:12px}
 .search input{flex:1;border:1px solid var(--line);background:var(--card);border-radius:12px;padding:10px 12px;min-height:44px;font-size:16px}
 .btn{border:0;border-radius:999px;background:var(--blue);color:var(--cream);font-weight:600;padding:0 18px;min-height:44px;cursor:pointer}
@@ -293,7 +294,7 @@ header :focus-visible,.tkbar :focus-visible{outline-color:var(--yellow)}
   <div id="upNext"></div>
   <div id="rainHint"></div>
   <div class="cats" id="cats"></div>
-  <form class="search" id="qForm"><input id="qIn" type="search" placeholder="Or try: Lego, vintage, records…" enterkeyhint="search"><button class="btn">Find</button></form>
+  <form class="search" id="qForm"><input id="qIn" type="search" placeholder="Or try: Lego, bookstores, churros…" enterkeyhint="search"><button class="btn">Find</button></form>
   <div class="filters">
    <div class="seg" id="rangeSeg" role="group" aria-label="How far"></div>
    <label class="toggle"><input type="checkbox" id="openNow"> Open now</label>

@@ -83,23 +83,26 @@ function timeMin(s) {
 /* ---------- Categories and ranges ---------- */
 const IC = {
   play: '<path d="M3 21 7.5 4h9L21 21"/><path d="M10 4v10M14 4v10M8.5 14h7"/>',
-  indoor: '<path d="M3 11l9-7 9 7"/><path d="M5 9.5V20h14V9.5"/><circle cx="12" cy="15" r="2.6"/>',
   museum: '<path d="M3 9l9-5 9 5"/><path d="M4 21h16M4 18h16M6 9v9M10 9v9M14 9v9M18 9v9"/>',
   animals: '<path d="M2.5 12c3-5 9-6 13.5-3L21 6v12l-5-3c-4.5 3-10.5 2-13.5-3z"/><circle cx="7.5" cy="11" r=".9"/>',
   library: '<path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5z"/><path d="M4 20.5A2.5 2.5 0 0 0 6.5 23H20v-5"/>',
   coffee: '<path d="M4 8h13v5.5A5.5 5.5 0 0 1 11.5 19h-2A5.5 5.5 0 0 1 4 13.5z"/><path d="M17 10h1.5a2.5 2.5 0 0 1 0 5H17M8 3v2.5M12 3v2.5"/>',
   shop: '<path d="M3 9h18l-2 11H5z"/><path d="M8 9l3-6M16 9l-3-6M9.5 13v4M14.5 13v4"/>',
   xmas: '<path d="M12 4.5 7 11h2.5L5 17h14l-4.5-6H17z"/><path d="M12 17v4M12 1.5v1.5"/>',
+  vinyl: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.5"/><path d="M12 6.5a5.5 5.5 0 0 1 5.5 5.5"/>',
 };
 const CATS = [
-  { id: 'play', label: 'Playgrounds', q: 'playground' },
-  { id: 'indoor', label: 'Indoor play', q: 'indoor play area for toddlers', indoor: true },
+  // Playgrounds covers both: outdoor playgrounds and indoor play, which is tagged Indoor and ranks first when rain is likely.
+  { id: 'play', label: 'Playgrounds', sub: 'Indoor + outdoor', q: ['playground', 'indoor play area for toddlers'], indoor: true,
+    favor: { q: 'indoor play area for toddlers', tag: 'Indoor', rainOnly: true } },
   { id: 'museum', label: 'Museums', q: ['museum', 'immersive art exhibition', "children's museum"], indoor: true },
   { id: 'animals', label: 'Zoo & aquarium', q: ['zoo', 'aquarium', 'petting farm'], indoor: true },
   { id: 'library', label: 'Libraries', q: 'public library', indoor: true },
   { id: 'coffee', label: 'Coffee & treats', q: ['specialty coffee', 'churros', 'gelato', 'tiramisu dessert shop'] },
   { id: 'xmas', label: 'Christmas', q: ['Christmas market', 'nativity scene', 'ice skating rink'] },
-  // favor: places this search returns are tagged and ranked as if they were half as far away.
+  { id: 'vinyl', label: 'Vinyl & vintage', q: ['record store', 'vintage clothing store', 'vintage shop'] },
+  // favor: places this search returns are tagged and ranked as if they were half as far away (with rainOnly,
+  // tagged always but ranked up only when rain is likely).
   { id: 'shop', label: 'Pharmacy & groceries', q: ['pharmacy', 'grocery store', 'organic grocery store'], favor: { q: 'organic grocery store', tag: 'Organic' } },
 ];
 // m is the search radius; mode picks which time each result shows and how Directions opens.
@@ -509,7 +512,7 @@ function todayStops() {
 
 /* ---------- Render: Nearby ---------- */
 function buildStatic() {
-  $('#cats').innerHTML = CATS.map(c => `<button class="cat" data-cat="${c.id}"><svg viewBox="0 0 24 24" aria-hidden="true">${IC[c.id]}</svg>${esc(c.label)}</button>`).join('');
+  $('#cats').innerHTML = CATS.map(c => `<button class="cat" data-cat="${c.id}"><svg viewBox="0 0 24 24" aria-hidden="true">${IC[c.id]}</svg>${esc(c.label)}${c.sub ? `<small>${esc(c.sub)}</small>` : ''}</button>`).join('');
   $('#rangeSeg').innerHTML = Object.entries(RANGES).map(([k, r]) => `<button data-r="${k}" aria-label="${r.label}">${r.label.replace(/^(\d+ min) /, '$1<br>')}</button>`).join('');
 }
 function renderNear() {
@@ -586,7 +589,7 @@ async function runSearch() {
     if (seq !== searchSeq) return;
     const m = new Map(); lists.flat().forEach(p => m.has(p.id) || m.set(p.id, p));
     const R = RANGES[st.range], fav = !st.query && cat?.favor, favIds = new Set(fav ? (lists[qs.indexOf(fav.q)] || []).map(p => p.id) : []);
-    const rank = p => (p.km ?? 99) * (favIds.has(p.id) ? 0.5 : 1);
+    const boost = fav && (!fav.rainOnly || st.weather?.rain6 >= 50), rank = p => (p.km ?? 99) * (boost && favIds.has(p.id) ? 0.5 : 1);
     st.results = [...m.values()].filter(p => !R.restrict || p.km == null || p.km <= R.m / 1000 * 1.45)
       .map(p => favIds.has(p.id) ? { ...p, fav: fav.tag } : p).sort((a, b) => rank(a) - rank(b));
   } catch (e) { if (seq !== searchSeq) return; st.results = []; st.err = e.message === 'NOKEY' ? null : (e.message || 'Search failed'); }
