@@ -70,6 +70,11 @@ Ask uses gpt-6-luna, OpenAI's cheapest current model, with Google Maps, weather 
 
 The relay also keeps the trip's booking details (check-in times, seats, notes) in its KV store and gives them to the app with the same passcode, so they never go in this public repo. The phone keeps a copy for offline use. To change them, edit a JSON file shaped like `{ "items": [{ "date": "2026-12-17", "match": "words from the plan item's name", "kind": "Stay", "title": "…", "facts": [["Check-in", "3 PM"]], "notes": "…", "where": "address", "conf": "…" }] }` and run `npx wrangler kv key put details --path that-file.json --binding TRIP --remote` from `worker/`. Items whose `match` isn't found in that day's plan show as their own entries.
 
+The same file can also hold the hotels and places picked before the trip:
+
+- `"stays": [{ "name": "…", "city": "…", "from": "2026-01-10", "to": "2026-01-14", "checkIn": "From 3 PM", "checkOut": "By 11 AM", "where": "address", "note": "…" }]`. Each night's hotel shows as **Home base** under that day in My plan, with check-in and check-out times on moving days. It's also the first stop in Nearby, and Ask plans from it when it doesn't know where you are. `to` is the check-out date.
+- `"saved": { "rev": 1, "places": [{ "id": "pick-…", "name": "…", "type": "…", "addr": "…", "lat": 12.34, "lng": 56.78, "url": "Maps link", "web": "website", "note": "…", "when": "…" }] }`. These are added to Saved once per `rev`, so a place removed on the phone stays removed. Raise `rev` to add a new set.
+
 The relay accepts only gpt-6-luna and the app's own tools, caps answer length, tells OpenAI not to store anything (`store: false`), and keeps no logs. Browsers may call it only from `https://caseofbase.github.io` (and localhost, for testing); the passcode is what keeps everyone else out. If you fork this, change `AI_URL` in `openai.js` and `SITE` in `worker/index.js`.
 
 Web searches cost about a cent each and are most of the bill; a typical question costs 1 to 3 cents. "Quick" answers in Setup make it faster.
