@@ -131,7 +131,7 @@ function gmaps() {
   return gmP;
 }
 const F_RICH = ['id', 'displayName', 'formattedAddress', 'location', 'rating', 'userRatingCount', 'regularOpeningHours', 'utcOffsetMinutes',
-  'googleMapsURI', 'primaryTypeDisplayName', 'photos', 'isGoodForChildren', 'hasRestroom', 'hasMenuForChildren', 'accessibilityOptions'];
+  'googleMapsURI', 'primaryTypeDisplayName', 'isGoodForChildren', 'hasRestroom', 'hasMenuForChildren', 'accessibilityOptions'];
 const F_BASIC = ['id', 'displayName', 'formattedAddress', 'location', 'rating', 'userRatingCount', 'googleMapsURI', 'primaryTypeDisplayName'];
 const placeCache = new Map();
 const box = (c, m) => { const dLa = m / 111320, dLo = m / (111320 * Math.cos(c.lat * Math.PI / 180)); return { north: c.lat + dLa, south: c.lat - dLa, east: c.lng + dLo, west: c.lng - dLo }; };
@@ -149,12 +149,11 @@ async function places(q, center, { range = 'custom', m = 2000, openNow = false, 
   return (out?.places || []).map(p => norm(p, center));
 }
 function norm(p, c) {
-  const lat = g(() => p.location.lat()), lng = g(() => p.location.lng()), ph = g(() => p.photos?.[0]);
+  const lat = g(() => p.location.lat()), lng = g(() => p.location.lng());
   const o = { id: p.id, name: g(() => p.displayName) || 'Unnamed place', type: g(() => p.primaryTypeDisplayName) || '', addr: g(() => p.formattedAddress) || '',
     lat, lng, rating: g(() => p.rating), n: g(() => p.userRatingCount), url: safeUrl(g(() => p.googleMapsURI)),
     kids: g(() => p.isGoodForChildren), wc: g(() => p.hasRestroom), kmenu: g(() => p.hasMenuForChildren),
     step: g(() => p.accessibilityOptions?.hasWheelchairAccessibleEntrance),
-    photo: ph ? safeUrl(g(() => ph.getURI({ maxWidth: 400, maxHeight: 400 }))) : '', photoBy: ph ? g(() => ph.authorAttributions?.[0]?.displayName) || '' : '',
     hours: openInfo(g(() => p.regularOpeningHours), g(() => p.utcOffsetMinutes)) };
   o.km = c && lat != null ? hav(c, { lat, lng }) : null;
   placeCache.set(o.id, o);
@@ -552,27 +551,24 @@ function renderResults() {
   if (!st.center) { box.innerHTML = `<div class="empty"><h3>Where are you?</h3>Tap the yellow location button, or pick a stop from your trip above.</div>`; return; }
   if (st.loading) { box.innerHTML = `<p class="muted"><span class="spin"></span> Looking around…</p>`; return; }
   if (st.err) { box.innerHTML = `<div class="empty"><h3>That didn’t work</h3>${esc(st.err)}</div>`; return; }
-  box.innerHTML = n ? `<div class="list">${st.results.map((p, i) => cardHTML(p, i)).join('')}</div><p class="attr">Places, ratings and photos from Google Maps. Times are rough guides from distance: walking at toddler pace, car and transit in city traffic.</p>`
+  box.innerHTML = n ? `<div class="list">${st.results.map((p, i) => cardHTML(p, i)).join('')}</div><p class="attr">Places and ratings from Google Maps. Times are rough guides from distance: walking at toddler pace, car and transit in city traffic.</p>`
     : `<div class="empty"><h3>Nothing close by</h3>Try a wider range${st.openNow ? ' or turn off “Open now”' : ''}.</div>`;
   if (st.mode === 'map') drawMap();
 }
 function cardHTML(p, i, opt = {}) {
-  const photo = opt.photo !== false && p.photo, saved = st.saved.some(s => s.id === p.id);
+  const saved = st.saved.some(s => s.id === p.id);
   const dist = p.km != null ? `${fmtDist(p.km)} · ${tripTime(p.km)}` : '';
   const rate = p.rating ? `★ ${Number(p.rating).toFixed(1)}${p.n ? ` (${Number(p.n).toLocaleString()})` : ''}` : '';
   const tags = [p.fav && `<span class="tag fav">${esc(p.fav)}</span>`, p.kids && 'Good for kids', p.wc && 'Restroom', p.kmenu && 'Kids menu', p.step && 'Step-free entrance'].filter(Boolean);
-  const num = i != null ? `<span class="n">${i + 1}</span>` : '';
-  return `<article class="pc${photo ? '' : ' nophoto'}" id="pc-${esc(p.id)}">
-    ${photo ? `<div class="ph"><img src="${esc(p.photo)}" alt="" loading="lazy">${num}</div>` : ''}
-    <div><h3>${!photo && i != null ? `${i + 1}. ` : ''}${esc(p.name)}</h3>
+  return `<article class="pc" id="pc-${esc(p.id)}">
+    <div><h3>${i != null ? `${i + 1}. ` : ''}${esc(p.name)}</h3>
     <div class="meta">${[esc(p.type), dist].filter(Boolean).join(' · ')}</div>
     ${rate || p.hours ? `<div class="meta">${[rate, p.hours ? `<span class="${p.hours.cls}">${esc(p.hours.text)}</span>` : ''].filter(Boolean).join(' · ')}</div>` : ''}
     ${tags.length ? `<div class="tags">${tags.map(t => t.startsWith('<') ? t : `<span class="tag">${t}</span>`).join('')}</div>` : ''}
     <div class="acts"><a class="go" href="${esc(dirUrl(p))}" target="_blank" rel="noopener">Directions</a>
       <a href="${esc(cabifyUrl(p))}" data-cabify="${esc(p.id)}" aria-label="Open Cabify to ${esc(p.name)} (also copies the address)">Cabify</a>
       <button data-save="${esc(p.id)}" class="${saved ? 'saved' : ''}">${saved ? 'Saved' : 'Save'}</button>
-      ${st.s.aiPass && opt.ask !== false ? `<button data-askp="${esc(p.id)}">Ask</button>` : ''}</div>
-    ${photo && p.photoBy ? `<div class="small muted" style="margin-top:6px">Photo: ${esc(p.photoBy)}</div>` : ''}</div></article>`;
+      ${st.s.aiPass && opt.ask !== false ? `<button data-askp="${esc(p.id)}">Ask</button>` : ''}</div></div></article>`;
 }
 let searchSeq = 0;
 async function runSearch() {
@@ -698,7 +694,7 @@ function itemHTML(i, past, near = true) {
 function savedHTML(full) {
   if (!st.saved.length) return full ? '<p class="muted" style="margin-top:14px">Tap Save on any place to keep it here.</p>' : '';
   const list = st.saved.map(p => ({ ...p, km: st.center && p.lat != null ? hav(st.center, p) : null }));
-  return `${full ? '' : '<h2 style="margin:22px 0 10px">Saved places</h2>'}<div class="list" style="margin-top:10px">${list.map(p => cardHTML(p, null, { photo: false })).join('')}</div>`;
+  return `${full ? '' : '<h2 style="margin:22px 0 10px">Saved places</h2>'}<div class="list" style="margin-top:10px">${list.map(p => cardHTML(p, null)).join('')}</div>`;
 }
 
 /* ---------- Ask: the travel agent ---------- */
@@ -881,7 +877,7 @@ async function sendAsk(text) {
   a.status = '';
   const low = a.text.toLowerCase();
   a.places = [...found.values()].map(p => [low.indexOf(p.name.toLowerCase()), p]).filter(([i]) => i >= 0).sort((x, y) => x[0] - y[0]).slice(0, 6)
-    .map(([, p]) => ({ ...p, photo: '' }));
+    .map(([, p]) => p);
   if (!S.set('chat', st.chat)) toast('Chat is too long to keep on this device. Start a new chat soon.');
   cancelAnimationFrame(liveRaf); st.busy = false; askCtrl = null; setAskBtn(); renderAsk(true);
 }
@@ -904,7 +900,7 @@ function md(t) {
 function msgHTML(m, bubbleOnly) {
   if (m.role === 'u') return `<div class="msg u">${esc(m.text)}</div>`;
   return `<div class="msg a">${md(m.text)}${m.status ? `<div class="st"><span class="spin"></span>${esc(m.status)}</div>` : ''}${m.err ? `<p class="err">${esc(m.err)}</p>` : ''}</div>` +
-    (!bubbleOnly && m.places?.length ? `<div class="mcards">${m.places.map(p => { placeCache.set(p.id, placeCache.get(p.id) || p); return cardHTML(p, null, { photo: false, ask: false }); }).join('')}</div>` : '');
+    (!bubbleOnly && m.places?.length ? `<div class="mcards">${m.places.map(p => { placeCache.set(p.id, placeCache.get(p.id) || p); return cardHTML(p, null, { ask: false }); }).join('')}</div>` : '');
 }
 let liveRaf = 0;
 function live(a) { cancelAnimationFrame(liveRaf); liveRaf = requestAnimationFrame(() => { const el = $$('#askBody .msg.a').pop(); if (el) { el.outerHTML = msgHTML(a, true); window.scrollTo(0, document.body.scrollHeight); } }); }
@@ -1095,11 +1091,11 @@ function renderSetup() {
   const pw = (k, ph) => `<input class="in" type="password" data-k="${k}" value="${esc(s[k])}" placeholder="${ph}" autocomplete="off" spellcheck="false">`;
   $('#v-setup').innerHTML = `
   <div class="sec"><h2>${okc(!!mapsKey(), builtInMapsKey ? '' : 'mapsKey')} Google Maps</h2>
-   ${builtInMapsKey ? `<p class="muted small">Built into the app. Powers places search, photos and the map.</p>
+   ${builtInMapsKey ? `<p class="muted small">Built into the app. Powers places search and the map.</p>
    <details${s.mapsKey ? ' open' : ''}><summary>Use a different key</summary>
    <label class="f" for="mk">Your own API key</label>${pw('mapsKey', 'Leave empty to use the built-in key').replace('class="in"', 'class="in" id="mk"')}
    <p class="small muted">Only needed if the built-in key stops working. A key typed here is saved only on this phone.</p></details>
-   <details><summary>How to make a key</summary><ol class="small">` : `<p class="muted small">Powers places search, photos and the map. Saved only on this phone.</p>
+   <details><summary>How to make a key</summary><ol class="small">` : `<p class="muted small">Powers places search and the map. Saved only on this phone.</p>
    <label class="f" for="mk">API key</label>${pw('mapsKey', 'AIza…').replace('class="in"', 'class="in" id="mk"')}
    <details><summary>How to get a key (about 5 minutes)</summary><ol class="small">`}
     <li>Open console.cloud.google.com and create a project (billing must be on; Google’s monthly free usage covers a family trip).</li>
