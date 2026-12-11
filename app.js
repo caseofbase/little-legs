@@ -85,7 +85,7 @@ const CATS = [
   { id: 'museum', label: 'Museums', q: ['museum', 'immersive art exhibition', "children's museum"], indoor: true },
   { id: 'animals', label: 'Zoo & aquarium', q: ['zoo', 'aquarium', 'petting farm'], indoor: true },
   { id: 'library', label: 'Libraries', q: 'public library', indoor: true },
-  { id: 'coffee', label: 'Coffee & treats', q: ['specialty coffee', 'churros', 'gelato', 'tiramisu'] },
+  { id: 'coffee', label: 'Coffee & treats', q: ['specialty coffee', 'churros', 'gelato', 'tiramisu dessert shop'] },
   { id: 'xmas', label: 'Christmas', q: ['Christmas market', 'nativity scene', 'ice skating rink'] },
   { id: 'shop', label: 'Pharmacy & groceries', q: ['pharmacy', 'organic grocery store'] },
 ];
