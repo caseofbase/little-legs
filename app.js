@@ -747,6 +747,29 @@ async function drawTodoMap() {
 }
 // Check-in and check-out go into the plan at their times. A plan row that already is that stay on its first day,
 // or already says it's the check-in (or check-out), takes the time instead of getting a second row.
+// Clock times the way this phone writes them: "21:45" → "9:45 PM", "10 am" → "10 AM". Words ("Morning", "Stay") stay.
+const clockText = s => String(s || '').replace(/\b(\d{1,2})(?::(\d{2}))?\s*([ap])\.?m\.?(?![a-z])|\b(\d{1,2}):(\d{2})\b/gi, (m, h1, m1, ap, h2, m2) => {
+  let h = +(h1 ?? h2); const mi = +(m1 ?? m2 ?? 0);
+  if (ap) { if (/p/i.test(ap) && h < 12) h += 12; if (/a/i.test(ap) && h === 12) h = 0; }
+  return h > 23 || mi > 59 ? m : fmtClock(h, mi);
+});
+const dispTime = t => { const s = clockText(t); return s === fmtClock(12, 0) ? 'Noon' : s; };
+// The times worth seeing without opening Booking details: when a train or flight leaves and lands, bag drop, the gate.
+const TIME_K = /^(departs|arrives|bag drop|gate)$/i, isTodo = e => /^to.?do$/i.test(e.kind || '');
+// A to-do from the bookings (leave for the station, message the host) is a row of its own at its time.
+const todoRow = (e, tab) => ({ tab: tab.name, date: new Date(e.date + 'T00:00'), end: null, time: e.time || '', kind: 'To do', title: e.title, location: '', city: '', map: '', q: '',
+  notes: clockText([...(e.facts || []).map(([, v]) => v.replace(/^\s*(?:by\s+)?\d{1,2}(?::\d{2})?\s*(?:[ap]\.?m\.?)?[.,;:]?\s*/i, '')), e.notes].filter(Boolean)
+    .map(x => /[.!?]$/.test(x.trim()) ? x.trim() : x.trim() + '.').join(' ')),
+  conf: '', link: '', cost: '', extra: [], float: true });
+// A plan row with a booking takes the booking's time. A train or flight also takes the booking's name (the train
+// number and destination rather than a pasted timetable line) and shows when it leaves and arrives.
+function bookTime(i) {
+  const go = e => (e.facts || []).some(([k]) => /^departs$/i.test(k)) || /^arriv/i.test(e.kind || '');
+  const p = i.det.find(e => TIME_RX.test(e.time || '') && go(e)) || i.det.find(e => TIME_RX.test(e.time || '') && !isTodo(e));
+  if (!p) return;
+  Object.assign(i, { time: p.time, float: true, kind: i.kind || p.kind || '' });
+  if (go(p)) Object.assign(i, { title: p.title, times: (p.facts || []).filter(([k]) => TIME_K.test(k)), mainDet: p });
+}
 const clockOf = v => { const m = String(v || '').match(TIME_RX); return m ? m[0].replace(/^(noon|midday)$/i, 'Noon') : String(v || ''); };
 const STAY_WORD = /^(hotels?|apartments?|apartamentos?|flats?|suites?|hostel|resort|the|and)$/;
 function stayTimes(its, tab, moved) {
@@ -758,10 +781,15 @@ function stayTimes(its, tab, moved) {
       if (!when) continue;
       const clock = clockOf(when), kind = verb + (clock !== when ? ' · ' + when.replace(/^[A-Z](?=[a-z])/, c => c.toLowerCase()) : '');
       const note = verb === 'Check-in' ? s.note || '' : '';
-      const row = its.find(i => !i.loose && !i.float && i.date && dkey(i.date) === day && mine(i) && (rx.test(i.title) || (verb === 'Check-in' && isStay(i) && !moved(i))));
-      if (row) { Object.assign(row, { time: clock, kind, float: true, nosnear: true, notes: [row.notes, note].filter(Boolean).join(' ') }); continue; }
+      const row = its.find(i => !i.loose && !i.stayDone && i.date && dkey(i.date) === day && mine(i) && (rx.test(i.title) || (verb === 'Check-in' && isStay(i) && !moved(i))));
+      if (row) {
+        // A row with a clock time of its own ("Leave by 10:45") keeps it, and says when the check-out deadline is.
+        const keep = TIME_RX.test(row.time || '') && !isStay(row), lc = when.replace(/^[A-Z](?=[a-z])/, c => c.toLowerCase());
+        Object.assign(row, { time: keep ? row.time : clock, kind: keep ? `${verb} · ${lc}` : kind, float: true, nosnear: true, stayDone: true, notes: [row.notes, note].filter(Boolean).join(' ') });
+        continue;
+      }
       its.push({ tab: tab.name, date: new Date(day + 'T00:00'), end: null, time: clock, kind, title: s.name, location: addr, city: s.city || '', map: addr ? '' : searchUrl(q),
-        q, notes: note, conf: '', link: '', cost: '', extra: [], float: true, nosnear: true });
+        q, notes: note, conf: '', link: '', cost: '', extra: [], float: true, nosnear: true, stayDone: true });
     }
   }
 }
@@ -828,12 +856,14 @@ function renderTrip() {
   const detOn = dated && tab.name === st.trip.primary && !!st.details?.items?.length;
   const baseOn = dated && tab.name === st.trip.primary && stays().length > 0;
   if (detOn) {
-    body += `<label class="toggle dettog"><input type="checkbox" data-k="showDetails" ${st.s.showDetails ? 'checked' : ''}> Booking details: check-in times, seats, notes</label>`;
+    body += `<label class="toggle dettog"><input type="checkbox" data-k="showDetails" ${st.s.showDetails ? 'checked' : ''}> More booking details: bags, confirmation numbers, notes</label>`;
     const loose = [];
     for (const e of st.details.items) {
-      const it = e.match && its.find(i => i.date && dkey(i.date) === e.date && i.title.toLowerCase().includes(e.match.toLowerCase()));
+      if (isTodo(e)) { its.push(todoRow(e, tab)); continue; }
+      const it = e.match && its.find(i => !i.float && i.date && dkey(i.date) === e.date && i.title.toLowerCase().includes(e.match.toLowerCase()));
       if (it) (it.det ||= []).push(e); else loose.push(e);
     }
+    for (const i of its) if (i.det && !isStay(i)) bookTime(i); // a stay's times come from stayTimes
     if (st.s.showDetails) its.push(...loose.map(e => ({ tab: tab.name, date: new Date(e.date + 'T00:00'), end: null, time: e.time || '', kind: e.kind || '', title: e.title,
       location: '', city: '', map: '', q: '', notes: '', conf: '', link: '', cost: '', extra: [], det: [e], loose: true })));
   }
@@ -874,21 +904,22 @@ function byTime(list) {
   }
   return out;
 }
-const detHTML = (e, bare) => `<div class="det">${bare ? '' : `<div class="dk">${esc([e.kind, e.title].filter(Boolean).join(' · '))}</div>`}
-  ${e.facts?.length ? `<dl>${e.facts.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>` : ''}${e.notes ? `<p>${esc(e.notes)}</p>` : ''}
-  ${e.where || e.conf ? `<div>${e.where ? `<a class="chip" href="${esc(searchUrl(e.where))}" target="_blank" rel="noopener">Map</a> ` : ''}${e.conf ? `<button class="chip" data-copy="${esc(e.conf)}">${esc(e.conf)} · copy</button>` : ''}</div>` : ''}</div>`;
+const detHTML = (e, bare, shown) => { const f = (e.facts || []).filter(([k]) => !shown || !TIME_K.test(k)); return `<div class="det">${bare ? '' : `<div class="dk">${esc([e.kind, e.title].filter(Boolean).join(' · '))}</div>`}
+  ${f.length ? `<dl>${f.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(clockText(v))}</dd>`).join('')}</dl>` : ''}${e.notes ? `<p>${esc(e.notes)}</p>` : ''}
+  ${e.where || e.conf ? `<div>${e.where ? `<a class="chip" href="${esc(searchUrl(e.where))}" target="_blank" rel="noopener">Map</a> ` : ''}${e.conf ? `<button class="chip" data-copy="${esc(e.conf)}">${esc(e.conf)} · copy</button>` : ''}</div>` : ''}</div>`; };
 // A row that only names a city gets no saved-places button: a walk from the middle of town says little.
 const snearOk = i => i.q && !i.nosnear && !(i.q === i.city && !i.location);
 function itemHTML(i, past, near = true, k = '') {
   const t = i.end ? `${fmtDay(i.date).replace(/^\w+, /, '')}–${fmtDay(i.end).replace(/^\w+, /, '')}` : '';
-  return `<div class="it${past ? ' past' : ''}"><div class="tm">${esc(i.time || (isStay(i) ? 'Stay' : ''))}</div><div>
+  return `<div class="it${past ? ' past' : ''}"><div class="tm">${esc(dispTime(i.time) || (isStay(i) ? 'Stay' : ''))}</div><div>
     ${i.kind && i.kind !== i.title ? `<div class="kd">${esc(i.kind)}</div>` : ''}<div class="tt">${esc(i.title)}</div>
     ${t ? `<div class="small muted">${esc(t)}</div>` : ''}
+    ${i.times?.length ? `<div class="tl">${i.times.map(([k, v]) => `<div><b>${esc(k)}</b>${esc(clockText(v))}</div>`).join('')}</div>` : ''}
     ${i.location && i.location !== i.title ? `<div class="loc"><a href="${esc(searchUrl(i.q))}" target="_blank" rel="noopener">${esc(i.location)}</a></div>` : ''}
     ${i.notes ? `<div class="nt">${esc(i.notes)}</div>` : ''}
     ${i.extra.length ? `<div class="xf">${i.extra.map(([h, v]) => safeUrl(v) ? `<b>${esc(h)}:</b> <a href="${esc(v)}" target="_blank" rel="noopener">link</a>` : `<b>${esc(h)}:</b> ${esc(v)}`).join(' · ')}</div>` : ''}
     ${i.cost ? `<div class="xf"><b>Cost:</b> ${esc(i.cost)}</div>` : ''}
-    ${st.s.showDetails && i.det ? i.det.map(e => detHTML(e, i.loose)).join('') : ''}
+    ${st.s.showDetails && i.det ? i.det.map(e => detHTML(e, i.loose, e === i.mainDet)).join('') : ''}
     <div>${i.conf ? `<button class="chip" data-copy="${esc(i.conf)}">Conf. ${esc(i.conf)} · copy</button> ` : ''}${i.map ? `<a class="chip" href="${esc(i.map)}" target="_blank" rel="noopener">Map</a> ` : ''}${i.link && i.link !== i.map ? `<a class="chip" href="${esc(i.link)}" target="_blank" rel="noopener">Open link</a> ` : ''}${near && snearOk(i) ? snearBtn(i.q, k) : ''}</div>
     ${near && snearOk(i) ? snearPanel(i.q, k) : ''}
   </div></div>`;
