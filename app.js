@@ -725,13 +725,13 @@ async function drawTodoMap() {
   if (!mapsKey()) { tdEl.innerHTML = '<p class="muted" style="padding:16px">The map needs the Google Maps key.</p>'; return; }
   try {
     const maps = await gmaps(), { Map } = await maps.importLibrary('maps'), { AdvancedMarkerElement } = await maps.importLibrary('marker');
+    if (!tdEl.isConnected) return; // the list re-rendered meanwhile; that render draws the map (one made off the page stays blank)
     const hb = (b => b.night || b.leave)(baseFor(dkey(new Date()))), ref = st.center || (hb && posFor(hb.where || hb.name));
     const pts = st.saved.map((p, i) => ({ p, i })).filter(x => x.p.lat != null), c0 = ref || pts[0]?.p;
     if (!c0) { tdEl.innerHTML = '<p class="muted" style="padding:16px">None of these are on the map yet.</p>'; return; }
     if (!tdMap) tdEl.innerHTML = '';
     tdMap ||= new Map(tdEl, { center: { lat: c0.lat, lng: c0.lng }, zoom: 13, mapId: 'DEMO_MAP_ID', disableDefaultUI: true, zoomControl: true, clickableIcons: false, gestureHandling: 'greedy' });
     tdMarks.forEach(m => { m.map = null; }); tdMarks = [];
-    if (ref) { const me = document.createElement('div'); me.className = 'me'; tdMarks.push(new AdvancedMarkerElement({ map: tdMap, position: { lat: ref.lat, lng: ref.lng }, content: me, title: st.center?.label || hb?.name })); }
     for (const { p, i } of pts) {
       const d = document.createElement('div'); d.className = 'pin'; d.textContent = i + 1;
       const mk = new AdvancedMarkerElement({ map: tdMap, position: { lat: p.lat, lng: p.lng }, content: d, title: p.name });
@@ -739,6 +739,8 @@ async function drawTodoMap() {
       tdMarks.push(mk);
     }
     const close = ref ? pts.filter(x => hav(ref, x.p) <= 25) : [], show = close.length ? close : pts, b = new maps.LatLngBounds();
+    // You (or tonight's hotel) as a dot, when the map opens around you: not when every pin is in another city.
+    if (close.length) { const me = document.createElement('div'); me.className = 'me'; tdMarks.push(new AdvancedMarkerElement({ map: tdMap, position: { lat: ref.lat, lng: ref.lng }, content: me, title: st.center?.label || hb?.name })); }
     show.forEach(x => b.extend({ lat: x.p.lat, lng: x.p.lng })); if (ref && close.length) b.extend({ lat: ref.lat, lng: ref.lng });
     if (show.length > 1) tdMap.fitBounds(b, 40); else if (show.length) { tdMap.setCenter({ lat: show[0].p.lat, lng: show[0].p.lng }); tdMap.setZoom(15); }
   } catch (e) { toast(e.message === 'NOKEY' ? 'Add your Google Maps key in Setup' : e.message); }
