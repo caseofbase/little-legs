@@ -3,7 +3,10 @@
 // The one exception is the Google Maps key, which the deploy step writes into this file from a repo
 // secret. It only works on this site (Google checks the page address), like any website's Maps key.
 // There is no server and no analytics. Network calls go only to: Google Maps/Places, Google Sheets
-// (if you turn on live sync), Open-Meteo (weather), and Anthropic (only when you use Ask).
+// (if you turn on live sync), Open-Meteo (weather), and OpenAI (only when you use Ask, through your
+// own relay on Cloudflare in worker/, which holds the OpenAI key).
+
+import { respond } from './openai.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -21,7 +24,7 @@ const builtInMapsKey = /^AIza[\w-]{35}$/.test(MAPS_KEY_BUILTIN) ? MAPS_KEY_BUILT
 const mapsKey = () => st.s.mapsKey || builtInMapsKey; // a key typed in Setup wins over the built-in one
 
 const LANG = navigator.language || 'en-US';
-const DEF = { mapsKey: '', claudeKey: '', imperial: /^en-(US|LR)$|^my/i.test(LANG), kids: '', rhythm: '', stroller: true, notes: '',
+const DEF = { mapsKey: '', aiPass: '', imperial: /^en-(US|LR)$|^my/i.test(LANG), kids: '', rhythm: '', stroller: true, notes: '',
   shareSensitive: false, sheetUrl: '', clientId: '', effort: 'medium' };
 const st = {
   s: { ...DEF, ...S.get('settings', {}) },
@@ -37,6 +40,10 @@ const st = {
 if (st.center?.kind === 'me') st.center.label = 'My location (last known)';
 if (st.s.nap) { st.s.rhythm ||= 'Nap ' + st.s.nap; delete st.s.nap; } // the old "Nap window" setting
 const saveSettings = () => S.set('settings', st.s);
+// Ask moved from Claude to OpenAI through a relay that holds the key: forget any old key on the phone,
+// and the old chat, which OpenAI can't continue.
+for (const k of ['claudeKey', 'openaiKey']) if (k in st.s) { delete st.s[k]; saveSettings(); }
+if (st.chat.fmt !== 'openai') { st.chat = { api: [], view: [], fmt: 'openai' }; S.set('chat', st.chat); }
 
 let toastT;
 // Clipboard API first; the older select-and-copy route covers browsers that block it.
@@ -287,7 +294,7 @@ const RX = {
   notes: [/notes?|comments?|details|\binfo\b|\btips?\b|description/i],
 };
 const SENS = /passport|credit|card|cvv|password|\bpin\b|ssn|social security|account|routing|licen[cs]e|\bdob\b|birth/i;
-// Money columns beyond the main Cost column (estimates, actuals, budgets). Like Cost, they stay off Claude unless you allow it.
+// Money columns beyond the main Cost column (estimates, actuals, budgets). Like Cost, they stay out of Ask unless you allow it.
 const MONEY_H = /cost|price|amount|\bpaid\b|budget|\bfees?\b|\btotal\b|\bactual\b|\best\b|estimate|spend|deposit|balance|refund|\b(cad|usd|eur|gbp|aud|nzd|mxn|chf|jpy)\b|[$€£¥]/i;
 const MONEY_V = /^[-–(]?\s*(?:[A-Z]{1,3}\s?)?[$€£¥]\s?\d[\d,.\s]*\)?$|^\d[\d,.\s]*\s?(?:€|£|EUR|CAD|USD|GBP|AUD)$/;
 const TIME_RX = /\b\d{1,2}:\d{2}(?:\s*[ap]\.?m\.?(?![a-z]))?|\b\d{1,2}\s*[ap]\.?m\.?(?![a-z])|\bnoon\b|\bmidday\b/i;
@@ -563,7 +570,7 @@ function cardHTML(p, i, opt = {}) {
     <div class="acts"><a class="go" href="${esc(dirUrl(p))}" target="_blank" rel="noopener">Directions</a>
       <a href="${esc(cabifyUrl(p))}" data-cabify="${esc(p.id)}" aria-label="Open Cabify to ${esc(p.name)} (also copies the address)">Cabify</a>
       <button data-save="${esc(p.id)}" class="${saved ? 'saved' : ''}">${saved ? 'Saved' : 'Save'}</button>
-      ${st.s.claudeKey && opt.ask !== false ? `<button data-askp="${esc(p.id)}">Ask</button>` : ''}</div>
+      ${st.s.aiPass && opt.ask !== false ? `<button data-askp="${esc(p.id)}">Ask</button>` : ''}</div>
     ${photo && p.photoBy ? `<div class="small muted" style="margin-top:6px">Photo: ${esc(p.photoBy)}</div>` : ''}</div></article>`;
 }
 let searchSeq = 0;
@@ -668,25 +675,23 @@ function savedHTML(full) {
 }
 
 /* ---------- Ask: the travel agent ---------- */
-const SDK = 'https://cdn.jsdelivr.net/npm/@anthropic-ai/sdk@1.12.0/+esm';
-let Anthropic = null, askCtrl = null;
-async function claude() {
-  if (!Anthropic) Anthropic = (await import(SDK)).default;
-  return new Anthropic({ apiKey: st.s.claudeKey.trim(), dangerouslyAllowBrowser: true });
-}
+// Ask runs on OpenAI's cheapest current model. Web searches cost about a cent each (most of the cost
+// of a question), so the prompt saves them for things Google Maps can't answer.
+const MODEL = 'gpt-6-luna';
+let askCtrl = null;
 const TOOLS = [
-  { name: 'search_places', eager_input_streaming: true,
+  { type: 'function', name: 'search_places', strict: false,
     description: 'Search Google Maps for real places near the family, or near a named place or address. Use it for every concrete suggestion: playgrounds, parks, museums, indoor play, restaurants, cafes, restrooms, pharmacies, shops. Returns name, distance, walking minutes at toddler pace, an estimated car time, rating, open-now status with closing time, and kid-friendly attributes when Google has them.',
-    input_schema: { type: 'object', additionalProperties: false, required: ['query'], properties: {
+    parameters: { type: 'object', additionalProperties: false, required: ['query'], properties: {
       query: { type: 'string', description: 'What to look for, e.g. "playground", "indoor play cafe", "family friendly pizza", "baby changing restroom"' },
       near: { type: 'string', description: '"current" (default) for where the family is now, or a place name or address, e.g. one from the trip plan' },
       radius_km: { type: 'number', description: 'How far to look, in km. Default 2.' },
       open_now: { type: 'boolean', description: 'Only places open right now' },
       max_results: { type: 'integer', description: '1 to 10. Default 6.' } } } },
-  { name: 'get_weather', eager_input_streaming: true,
+  { type: 'function', name: 'get_weather', strict: false,
     description: 'Weather now, hour by hour for the next 12 hours, and the next 3 days (high, low, rain chance, sunset) where the family is, or at a named place.',
-    input_schema: { type: 'object', additionalProperties: false, properties: { near: { type: 'string', description: '"current" (default), or a place name or address' } } } },
-  { type: 'web_search_20260318', name: 'web_search', max_uses: 5 },
+    parameters: { type: 'object', additionalProperties: false, properties: { near: { type: 'string', description: '"current" (default), or a place name or address' } } } },
+  { type: 'web_search' },
 ];
 function tripText() {
   if (!st.trip) return '(No trip spreadsheet imported yet.)';
@@ -763,11 +768,12 @@ async function where(near) {
   if (!st.center) throw new Error('No location yet. Ask the user where they are, or to tap the location button.');
   return st.center;
 }
-async function runTool(b, found) {
+async function runTool(call, found) {
+  let out;
   try {
-    const inp = b.input && typeof b.input === 'object' ? b.input : null; if (!inp) throw new Error('Invalid tool input');
-    let out;
-    if (b.name === 'search_places') {
+    let inp; try { inp = JSON.parse(call.arguments || '{}'); } catch { throw new Error('The tool input wasn’t valid JSON'); }
+    if (!inp || typeof inp !== 'object') throw new Error('Invalid tool input');
+    if (call.name === 'search_places') {
       if (typeof inp.query !== 'string' || !inp.query.trim()) throw new Error('query is required');
       if (!mapsKey()) throw new Error('Google Maps isn’t set up in this app yet, so places can’t be searched. Tell the user to add a Maps key in Setup.');
       const c = await where(inp.near), km = Math.min(Math.max(Number(inp.radius_km) || 2, 0.2), 50), n = Math.min(Math.max(parseInt(inp.max_results) || 6, 1), 10);
@@ -777,64 +783,69 @@ async function runTool(b, found) {
       out = { searched_near: c.label, results: list.map(p => ({ name: p.name, type: p.type, address: p.addr, distance: p.km != null ? fmtDist(p.km) : null,
         walk_minutes: p.km != null ? walkMin(p.km) : null, car_minutes_estimate: p.km != null ? driveMin(p.km) : null, rating: p.rating ?? null, reviews: p.n ?? null, hours_now: p.hours?.text ?? 'unknown',
         good_for_kids: p.kids ?? null, restroom: p.wc ?? null, kids_menu: p.kmenu ?? null, step_free_entrance: p.step ?? null })) };
-    } else if (b.name === 'get_weather') {
+    } else if (call.name === 'get_weather') {
       const c = await where(inp.near), w = await weatherAt(c);
       out = { place: c.label, now: `${w.temp}${w.unit}, ${w.label}`, next_hours: w.next, days: w.days };
-    } else throw new Error('Unknown tool ' + b.name);
-    return { type: 'tool_result', tool_use_id: b.id, content: JSON.stringify(out) };
-  } catch (e) { return { type: 'tool_result', tool_use_id: b.id, content: String(e?.message || e), is_error: true }; }
+    } else throw new Error('Unknown tool ' + call.name);
+    out = JSON.stringify(out);
+  } catch (e) { out = 'Error: ' + String(e?.message || e); }
+  return { type: 'function_call_output', call_id: call.call_id, output: out };
 }
-function claudeErr(e) {
-  const s = e?.status;
-  if (s === 401) return 'Claude rejected the API key. Check it in Setup.';
-  if (s === 403) return 'This API key isn’t allowed to do that. Check its permissions and spend limit.';
-  if (s === 429) return 'Rate limit or spend limit reached. Try again in a minute.';
-  if (s === 400) return 'Claude couldn’t process that: ' + (e?.error?.error?.message || e?.message || '');
-  if (s >= 500) return 'Claude is overloaded right now. Try again shortly.';
+function aiErr(e) {
+  const s = e?.status, c = e?.code;
+  if (c === 'bad_passcode') return 'That passcode didn’t work. Check it in Setup (it’s in 1Password as “ReidTravel travel agent passcode”).';
+  if (c === 'not_set_up') return 'The travel agent relay is missing its OpenAI key or passcode. See step 5 in the README.';
+  if (s === 413) return 'This conversation is too long. Tap New chat and ask again.';
+  if (s === 401) return 'OpenAI rejected the key stored on your Cloudflare relay. See step 5 in the README to replace it.';
+  if (c === 'insufficient_quota') return 'Your OpenAI credit has run out. Add more at platform.openai.com under Billing.';
+  if (s === 429) return 'Too many requests at once. Try again in a minute.';
+  if (s === 403) return 'The OpenAI key on your relay isn’t allowed to do that. Check its project and permissions at platform.openai.com.';
+  if (s === 404 || c === 'model_not_found') return `The OpenAI key on your relay can’t use ${MODEL}. Check its project allows it at platform.openai.com.`;
+  if (s === 400) return 'OpenAI couldn’t process that: ' + (e?.message || '');
+  if (s >= 500) return 'OpenAI is having trouble right now. Try again shortly.';
   if (!navigator.onLine) return 'You’re offline. Ask needs a connection.';
+  if (e?.name === 'TypeError') return 'Couldn’t reach the travel agent. Check the connection and try again.';
   return e?.message || 'Something went wrong.';
 }
 async function sendAsk(text) {
   text = String(text || '').trim(); if (!text || st.busy) return;
-  if (!st.s.claudeKey) { show('setup'); toast('Add a Claude API key first'); return; }
+  if (!st.s.aiPass) { show('setup'); toast('Add the travel agent passcode first'); return; }
   st.busy = true; askCtrl = new AbortController();
   const a = { role: 'a', text: '', status: 'Thinking…', places: [] };
   st.chat.view.push({ role: 'u', text }, a); renderAsk(true); setAskBtn();
   const start = st.chat.api.length, found = new Map();
-  st.chat.api.push({ role: 'user', content: [{ type: 'text', text: contextLine() + '\n\n' + text }] });
+  st.chat.api.push({ role: 'user', content: contextLine() + '\n\n' + text });
   let ok = false;
   try {
-    const client = await claude();
     for (let turn = 0; turn < 12; turn++) {
-      const stream = client.beta.messages.stream({
-        model: 'claude-sonnet-5-5', max_tokens: 16000,
-        betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default',
-        thinking: { type: 'adaptive' }, output_config: { effort: st.s.effort === 'low' ? 'low' : 'medium' },
-        system: [{ type: 'text', text: systemPrompt(), cache_control: { type: 'ephemeral' } }],
-        tools: TOOLS, messages: st.chat.api,
-      }, { signal: askCtrl.signal });
       let sep = a.text && !a.text.endsWith('\n') ? '\n\n' : '';
-      stream.on('text', d => { a.text += sep + d; sep = ''; a.status = ''; live(a); });
-      stream.on('streamEvent', ev => {
-        if (ev.type !== 'content_block_start') return;
-        const t = ev.content_block?.type, n = ev.content_block?.name;
-        if (t === 'server_tool_use') { a.status = 'Searching the web…'; live(a); }
-        else if (t === 'tool_use') { a.status = n === 'get_weather' ? 'Checking the weather…' : 'Looking on Google Maps…'; live(a); }
+      // store: false asks OpenAI not to keep the conversation, so every request carries it all
+      // (including the encrypted reasoning items OpenAI returns), oldest first.
+      const res = await respond({
+        passcode: st.s.aiPass.trim(), signal: askCtrl.signal,
+        body: { model: MODEL, instructions: systemPrompt(), input: st.chat.api, tools: TOOLS, store: false,
+          reasoning: { effort: st.s.effort === 'low' ? 'low' : 'medium' }, max_output_tokens: 16000 },
+        onEvent: ev => {
+          if (ev.type === 'response.output_text.delta') { a.text += sep + ev.delta; sep = ''; a.status = ''; live(a); }
+          else if (ev.type === 'response.output_item.added') {
+            const t = ev.item?.type;
+            if (t === 'message' && a.text && !a.text.endsWith('\n')) sep = '\n\n';
+            else if (t === 'web_search_call') { a.status = 'Searching the web…'; live(a); }
+            else if (t === 'function_call') { a.status = ev.item.name === 'get_weather' ? 'Checking the weather…' : 'Looking on Google Maps…'; live(a); }
+          }
+        },
       });
-      const msg = await stream.finalMessage();
-      st.chat.api.push({ role: 'assistant', content: msg.content });
-      if (msg.stop_reason === 'refusal') { a.err = 'Claude declined that one. Try asking another way.'; ok = true; break; }
-      if (msg.stop_reason === 'pause_turn') continue;
-      if (msg.stop_reason === 'tool_use') {
-        const uses = msg.content.filter(b => b.type === 'tool_use');
-        st.chat.api.push({ role: 'user', content: await Promise.all(uses.map(b => runTool(b, found))) });
-        continue;
-      }
-      if (msg.stop_reason === 'max_tokens') a.err = 'The answer was cut off. Try a narrower question.';
+      const out = res.output || [];
+      st.chat.api.push(...out);
+      const refusal = out.flatMap(i => i.type === 'message' ? i.content || [] : []).find(c => c.type === 'refusal');
+      if (refusal) { a.err = refusal.refusal || 'OpenAI declined that one. Try asking another way.'; ok = true; break; }
+      const calls = out.filter(i => i.type === 'function_call');
+      if (calls.length) { st.chat.api.push(...await Promise.all(calls.map(c => runTool(c, found)))); continue; }
+      if (res.status === 'incomplete') a.err = res.incomplete_details?.reason === 'max_output_tokens' ? 'The answer was cut off. Try a narrower question.' : 'OpenAI stopped before finishing that answer.';
       ok = true; break;
     }
     if (!ok) a.err = 'That took too many steps. Try a simpler question.';
-  } catch (e) { a.err = askCtrl.signal.aborted ? 'Stopped.' : claudeErr(e); }
+  } catch (e) { a.err = askCtrl.signal.aborted ? 'Stopped.' : aiErr(e); }
   if (!ok) st.chat.api.length = start; // drop the unfinished exchange so the conversation stays valid
   a.status = '';
   const low = a.text.toLowerCase();
@@ -844,7 +855,7 @@ async function sendAsk(text) {
   cancelAnimationFrame(liveRaf); st.busy = false; askCtrl = null; setAskBtn(); renderAsk(true);
 }
 function md(t) {
-  const inl = s => s.replace(/\*\*(.+?)\*\*/g, '<b>$1</b>')
+  const inl = s => s.replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/\*([^*\s][^*]*?)\*/g, '<i>$1</i>')
     .replace(/\[([^\]]+)\]\((https:\/\/[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>')
     .replace(/(^|[\s(])(https:\/\/[^\s<)]+)/g, '$1<a href="$2" target="_blank" rel="noopener">$2</a>');
   let html = '', list = null, para = [];
@@ -869,9 +880,9 @@ function live(a) { cancelAnimationFrame(liveRaf); liveRaf = requestAnimationFram
 const SUGS = ['Best churros near us', 'Third-wave coffee with room for the stroller', 'Toddler-friendly Christmas events this weekend', 'Rainy day ideas near us', 'Nearest Lego store, and how to get there', 'Help me order in Spanish'];
 function renderAsk(scroll) {
   const el = $('#askBody');
-  $('#composer').classList.toggle('on', st.view === 'ask' && !!st.s.claudeKey);
-  if (!st.s.claudeKey) {
-    el.innerHTML = `<div class="empty"><h3>Turn on your travel agent</h3>Add a Claude API key in Setup and you can ask things like “rainy-day ideas near the hotel” or “toddler events this weekend”. It checks Google Maps, the weather, the web and your trip plan.<br><button class="btn" data-goto="setup" style="margin-top:12px">Open Setup</button></div>`;
+  $('#composer').classList.toggle('on', st.view === 'ask' && !!st.s.aiPass);
+  if (!st.s.aiPass) {
+    el.innerHTML = `<div class="empty"><h3>Turn on your travel agent</h3>Add the travel agent passcode in Setup and you can ask things like “rainy-day ideas near the hotel” or “toddler events this weekend”. It checks Google Maps, the weather, the web and your trip plan.<br><button class="btn" data-goto="setup" style="margin-top:12px">Open Setup</button></div>`;
     return;
   }
   el.innerHTML = st.chat.view.length ? `<div class="chat">${st.chat.view.map(m => msgHTML(m)).join('')}</div>`
@@ -1090,14 +1101,14 @@ function renderSetup() {
        <label class="toggle"><input type="radio" name="prim" data-prim="${esc(tb.name)}" ${t.primary === tb.name ? 'checked' : ''}> Open this tab first</label></div>`; }).join('')}</details>` : ''}
   </div>
 
-  <div class="sec"><h2>${okc(!!s.claudeKey, 'claudeKey')} Travel agent (Claude)</h2>
-   <p class="muted small">Optional. Turns on Ask: plans around your trip, the weather, Google Maps and web search for events. Uses your own Anthropic API key (console.anthropic.com → API keys). Set a monthly spend limit there.</p>
-   <label class="f" for="ck">Anthropic API key</label>${pw('claudeKey', 'sk-ant-…').replace('class="in"', 'class="in" id="ck"')}
+  <div class="sec"><h2>${okc(!!s.aiPass, 'aiPass')} Travel agent (OpenAI)</h2>
+   <p class="muted small">Optional. Turns on Ask: plans around your trip, the weather, Google Maps and web search for events. Runs on OpenAI’s cheapest model, ${MODEL}, through your own small relay on Cloudflare, which holds the OpenAI key, so the key is never on this phone. Enter the relay’s passcode: it’s in 1Password as “ReidTravel travel agent passcode”. A question usually costs 1 to 3 cents, mostly for web searches, paid from your prepaid OpenAI credit. With auto-recharge off, it can never spend more than you put in.</p>
+   <label class="f" for="ck">Passcode</label>${pw('aiPass', 'From 1Password').replace('class="in"', 'class="in" id="ck"')}
    <label class="f" for="ef">Answers</label><select class="in" id="ef" data-k="effort"><option value="medium" ${s.effort !== 'low' ? 'selected' : ''}>Thorough (default)</option><option value="low" ${s.effort === 'low' ? 'selected' : ''}>Quick</option></select>
   </div>
 
   <div class="sec"><h2>Your crew</h2>
-   <p class="muted small">Helps the travel agent pick well. Stays on this phone and is sent to Claude only when you Ask.</p>
+   <p class="muted small">Helps the travel agent pick well. Stays on this phone and is sent to OpenAI only when you Ask.</p>
    <label class="f" for="kd">Kids and ages</label><input class="in" id="kd" data-k="kids" value="${esc(s.kids)}" placeholder="e.g. one 2½-year-old">
    <label class="f" for="np">Daily rhythm</label><input class="in" id="np" data-k="rhythm" value="${esc(s.rhythm)}" placeholder="e.g. no naps, up at 6:30, done by 7 pm">
    <label class="toggle"><input type="checkbox" data-k="stroller" ${s.stroller ? 'checked' : ''}> We have a stroller</label>
@@ -1110,7 +1121,7 @@ function renderSetup() {
     <li>Your trip, keys, saved places and chats are stored only in this app’s storage on this phone. There is no server and no tracking.${builtInMapsKey ? ' The Google Maps key is the exception: it’s built into the app, like on any website with a map, and Google only accepts it from this site.' : ''}</li>
     <li><b>Google</b> receives your searches and the location they’re centred on (and reads your sheet if you use live sync).</li>
     <li><b>Open-Meteo</b> receives rounded coordinates to fetch the weather.</li>
-    <li><b>Anthropic</b> receives your question, location, weather, crew notes and the trip spreadsheet, only when you use Ask. Columns that look like passports, cards, passwords or account numbers are never sent.</li>
+    <li><b>OpenAI</b> receives your question, location, weather, crew notes and the trip spreadsheet, only when you use Ask. It goes through your own relay on Cloudflare, which adds the OpenAI key and keeps no logs. The app asks OpenAI not to store the conversation. Columns that look like passports, cards, passwords or account numbers are never sent.</li>
     <li><b>Tickets</b> never leave this phone and aren’t shown to the travel agent. Adding a PDF loads a PDF reader (PDF.js) from jsDelivr; the file itself is read on the phone.</li>
    </ul>
    <label class="toggle"><input type="checkbox" data-k="shareSensitive" ${s.shareSensitive ? 'checked' : ''}> Also send confirmation numbers and costs when I Ask</label>
@@ -1172,7 +1183,7 @@ document.addEventListener('click', async e => {
     await DB.del(tix.open.id); await refreshTkDays(); closeTicket(); toast('Deleted');
   }
   else if (b.id === 'locBtn') useMyLocation();
-  else if (b.id === 'newChat') { if (st.busy) askCtrl?.abort(); st.chat = { api: [], view: [] }; S.set('chat', st.chat); renderAsk(); }
+  else if (b.id === 'newChat') { if (st.busy) askCtrl?.abort(); st.chat = { api: [], view: [], fmt: 'openai' }; S.set('chat', st.chat); renderAsk(); }
   else if (b.id === 'pasteBtn') { try { importTabs([{ name: $('#pasteName').value.trim() || 'Itinerary', rows: parseDelimited($('#pasteIn').value) }], 'Pasted from Google Sheets', null, true); renderSetup(); } catch (er) { toast(er.message); } }
   else if (b.id === 'syncBtn') { b.disabled = true; b.innerHTML = '<span class="spin"></span> Syncing'; try { await liveSync(); } catch (er) { toast(er.message); } renderSetup(); }
   else if (b.id === 'wipeBtn') {

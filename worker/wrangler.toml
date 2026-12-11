@@ -1,0 +1,12 @@
+# The Cloudflare Worker that passes Ask's questions to OpenAI with the key added (see index.js).
+# Deploy from this folder:  npx wrangler deploy
+# Secrets, never in this file:  npx wrangler secret put OPENAI_API_KEY   and   npx wrangler secret put PASSCODE
+name = "reidtravel-ask"
+main = "index.js"
+compatibility_date = "2026-11-01"
+workers_dev = true
+preview_urls = false
+
+# Requests carry the family's questions, so no request logs.
+[observability]
+enabled = false

@@ -30,7 +30,7 @@ jobs:
           GMAPS_KEY: ${{ secrets.GMAPS_KEY }}
         run: |
           mkdir _site
-          rsync -a --exclude .git --exclude .github --exclude _site ./ _site/
+          rsync -a --exclude .git --exclude .github --exclude _site --exclude worker ./ _site/
           if [[ "$GMAPS_KEY" =~ ^AIza[A-Za-z0-9_-]{35}$ ]]; then
             sed -i "s/__GMAPS_KEY__/$GMAPS_KEY/" _site/app.js
             grep -q "__GMAPS_KEY__" _site/app.js && { echo "::error::Key placeholder not replaced"; exit 1; }

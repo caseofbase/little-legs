@@ -5,7 +5,7 @@ A private travel helper for your phone, built for travelling with a toddler.
 - **Trip**: your travel spreadsheet, grouped by day. Once the trip starts it opens at today: earlier days fold away (a button brings them back), a hotel or rental you are still in shows under today, and things from more than an hour ago today are dimmed. Copy confirmation numbers, open links, and jump to "toddler stuff nearby" from any stop.
 - **Nearby**: one tap for playgrounds, indoor play, museums, zoos and aquariums, libraries, coffee and treats (specialty coffee, churros, gelato, tiramisu), Christmas (markets, nativity scenes, ice rinks), and pharmacies and groceries (organic shops tagged and ranked higher). Pick how far: a 10 minute walk, a 10 minute drive, 20 minutes on transit, or anywhere. Each place shows a rough time for that choice, open/closing-soon, and Google's kid-friendly, restroom and step-free flags. **Cabify** opens the Cabify app heading to that place and copies the address too, in case Cabify doesn't fill in the destination (Cabify doesn't document a link for this, so the app uses the one other apps use). When rain is coming it highlights indoor options. Search from where you are, a stop on today's plan, or any address.
 - **Tickets**: boarding passes, train and museum tickets and booking PDFs, kept on the phone and readable with no signal. Each PDF is turned into page pictures when you add it, so QR codes open instantly at the gate. The app guesses each ticket's day from the text, and the Trip view shows a Tickets button on those days. The screen stays on while a ticket is open.
-- **Ask**: a personal travel agent (Claude). It knows your plan, where you are and the weather, searches Google Maps for real places, and searches the web for events ("toddler events this weekend near the hotel"). It also knows the family's interests for this trip (the `INTERESTS` list in `app.js`): it ranks picks by them, helps with Spanish phrases and translation, and checks that metro and train stations have elevators before suggesting them for the stroller.
+- **Ask**: a personal travel agent (OpenAI). It knows your plan, where you are and the weather, searches Google Maps for real places, and searches the web for events ("toddler events this weekend near the hotel"). It also knows the family's interests for this trip (the `INTERESTS` list in `app.js`): it ranks picks by them, helps with Spanish phrases and translation, and checks that metro and train stations have elevators before suggesting them for the stroller.
 
 Made for a phone first. On a tablet the column widens and results run two across; on a laptop or iPad in landscape the tabs move to a rail on the left and Map shows the map beside the list.
 
@@ -18,10 +18,10 @@ There is no server. The app is a few static files; everything you enter (trip, k
 | Google Maps / Places | Your search terms and the spot you're searching around | Every Nearby search |
 | Google Sheets | Read-only access to your sheet, with your own sign-in | Only if you use Live sync |
 | Open-Meteo | Coordinates, for the weather | When the location changes |
-| Anthropic (Claude) | Your question, location, weather, crew notes and the trip spreadsheet | Only when you use Ask |
+| OpenAI, through your relay on Cloudflare | Your question, location, weather, crew notes and the trip spreadsheet | Only when you use Ask |
 | jsDelivr | A request for the PDF reader (PDF.js); your file is read on the phone and never uploaded | The first time you add a PDF ticket |
 
-Tickets are never sent anywhere, including to the travel agent. Columns that look like passports, cards, passwords or account numbers are never sent to Claude. Confirmation numbers and money columns (costs, estimates, budgets) aren't either, unless you turn that on in Setup. Setup → Privacy → "Erase everything" wipes the phone copy.
+Tickets are never sent anywhere, including to the travel agent. Columns that look like passports, cards, passwords or account numbers are never sent to OpenAI. Confirmation numbers and money columns (costs, estimates, budgets) aren't either, unless you turn that on in Setup. Setup → Privacy → "Erase everything" wipes the phone copy.
 
 ## Set it up (about 20 minutes)
 
@@ -62,7 +62,15 @@ Any layout works. The app looks for columns like Date, Time, Name/Activity, Type
 
 ### 5. Turn on the travel agent (optional)
 
-Create an API key at console.anthropic.com (API keys) and set a monthly spend limit there. Paste it into Setup → Travel agent. It uses Claude Sonnet 5.5 with Google Maps, weather and web search; a typical question costs a few cents. "Quick" answers in Setup make it faster and cheaper.
+Ask uses gpt-6-luna, OpenAI's cheapest current model, with Google Maps, weather and web search. OpenAI refuses requests from a web page that carry a key, so the key lives in a small Cloudflare Worker (`worker/`), and the phone holds only a passcode for it.
+
+1. Create an API key at platform.openai.com (API keys). Buy prepaid credit under Billing and leave auto-recharge off, so it can never spend more than that.
+2. From `worker/`, deploy the relay once: `npx wrangler login`, then `npx wrangler deploy`, then `npx wrangler secret put OPENAI_API_KEY` and `npx wrangler secret put PASSCODE` (any long random passcode). To replace the key later, run the `OPENAI_API_KEY` line again.
+3. Type the passcode into Setup → Travel agent.
+
+The relay accepts only gpt-6-luna and the app's own tools, caps answer length, tells OpenAI not to store anything (`store: false`), and keeps no logs. Browsers may call it only from `https://caseofbase.github.io` (and localhost, for testing); the passcode is what keeps everyone else out. If you fork this, change `AI_URL` in `openai.js` and `SITE` in `worker/index.js`.
+
+Web searches cost about a cent each and are most of the bill; a typical question costs 1 to 3 cents. "Quick" answers in Setup make it faster.
 
 ## Good to know
 
