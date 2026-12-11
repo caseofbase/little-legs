@@ -250,7 +250,8 @@ nav.tabs button.on{color:var(--green2);font-weight:600}
  #v-near:has(#map.on){grid-template-areas:"up up" "rain rain" "cats cats" "q f" "head head" "list map"}
  #upNext{grid-area:up}#rainHint{grid-area:rain}#cats{grid-area:cats}#qForm{grid-area:q}#v-near .filters{grid-area:f}#rhead{grid-area:head}#results{grid-area:list}#map{grid-area:map}
  #v-near:has(#map.on) #results .list{grid-template-columns:minmax(0,1fr)}
- #map{position:sticky;top:calc(var(--hh,72px) + 16px);height:calc(100vh - var(--hh,72px) - 32px);margin:0}
+ /* Google Maps puts position:relative on the map box itself, so sticky needs !important here. */
+ #map{position:sticky!important;top:calc(var(--hh,72px) + 16px);height:calc(100vh - var(--hh,72px) - 32px);margin:0}
  #rhead,#upNext{scroll-margin-top:calc(var(--hh,72px) + 12px)}
 }
 @media (min-width:1200px){#results .list{grid-template-columns:repeat(3,minmax(0,1fr))}}
