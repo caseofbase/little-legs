@@ -82,12 +82,12 @@ const IC = {
 const CATS = [
   { id: 'play', label: 'Playgrounds', q: 'playground' },
   { id: 'indoor', label: 'Indoor play', q: 'indoor play area for toddlers', indoor: true },
-  { id: 'museum', label: 'Museums', q: ['museum', "children's museum"], indoor: true },
+  { id: 'museum', label: 'Museums', q: ['museum', 'immersive art exhibition', "children's museum"], indoor: true },
   { id: 'animals', label: 'Zoo & aquarium', q: ['zoo', 'aquarium', 'petting farm'], indoor: true },
   { id: 'library', label: 'Libraries', q: 'public library', indoor: true },
-  { id: 'coffee', label: 'Coffee & treats', q: ['cafe', 'bakery', 'ice cream'] },
+  { id: 'coffee', label: 'Coffee & treats', q: ['specialty coffee', 'churros', 'gelato', 'tiramisu'] },
   { id: 'xmas', label: 'Christmas', q: ['Christmas market', 'nativity scene', 'ice skating rink'] },
-  { id: 'shop', label: 'Pharmacy & groceries', q: ['pharmacy', 'grocery store'] },
+  { id: 'shop', label: 'Pharmacy & groceries', q: ['pharmacy', 'organic grocery store'] },
 ];
 // m is the search radius; mode picks which time each result shows and how Directions opens.
 const RANGES = { w10: { label: '10 min walk', mode: 'walk', m: 700, restrict: true },
@@ -684,17 +684,47 @@ function tripText() {
   if (out.length > 150000) out = out.slice(0, 150000) + '\n[The trip data is longer than this and was cut off here.]';
   return out.replace(/<\/?trip>/gi, '');
 }
+// The family's interests for this trip. The travel agent uses them to choose and rank what it suggests.
+const INTERESTS = [
+  'Third-wave (specialty) coffee, and beautiful coffee spaces',
+  'Churros',
+  'Tiramisu',
+  'Fun treats for kids',
+  'TikTok-famous spots',
+  'Places for kids to play, especially playgrounds made for toddlers',
+  'Art and installations',
+  'Christmas',
+  'Stroller-friendly transit (stations with elevators)',
+  'Hop-on hop-off sightseeing buses',
+  'Organic health products',
+  'Organic clothing: 100% cotton and eco-conscious brands',
+  'Farmers markets',
+  'Bookstores',
+  'Record stores',
+  'Toy stores (a Lego store is a destination in itself)',
+  'Vintage clothes',
+];
 function systemPrompt() {
   const s = st.s, fam = [s.kids && `Kids: ${s.kids}.`, s.rhythm && `Daily rhythm: ${s.rhythm}.`, `Stroller: ${s.stroller ? 'yes' : 'no'}.`, s.notes && `Other notes: ${s.notes}`].filter(Boolean).join(' ');
   return `You are ReidTravel, a personal travel agent in the pocket of a parent travelling with a toddler. You help them decide what to do right now and later in the trip, on a phone, often one-handed.
 
 Family: ${fam}
 Units: ${s.imperial ? 'miles and °F' : 'km and °C'}.
+Language: they speak English, not Spanish or the other local languages, and will need help with translation.
+
+Their interests on this trip:
+${INTERESTS.map(i => `- ${i}`).join('\n')}
 
 How you work:
 - For any specific place, call search_places first and recommend only places it returned. Never invent places, addresses, hours, prices or events.
 - For events (story times, festivals, markets, kids' shows, holiday events, things on this week), use web_search. Prefer official or venue sources, give the date, time and a link, and say plainly when you couldn't confirm something is on.
 - Call get_weather when the plan depends on it (outdoor play, beach, long walks).
+- Use their interests to choose and rank picks. When a pick matches one, say which in a few words ("churros", "Lego"). Don't force an interest in where it doesn't fit: a pharmacy run is a pharmacy run.
+- For interests Google Maps lists well, search for them by name with search_places: specialty coffee, churros, gelato, tiramisu, Lego store, toy store, bookstore, record store, vintage clothing, organic clothing, organic or health food shop, farmers market.
+- For TikTok-famous spots, art installations and exhibitions, and Christmas markets, lights and events, use web_search (prefer recent sources), then look the place up with search_places when you can.
+- Translation: when they ask, or when a plan needs it (ordering, a pharmacy, a driver), give a few short phrases in the local language with an easy English pronunciation guide. Translate anything they paste. Mention places where English is easy when you know.
+- Getting around: they have a stroller. Before suggesting a metro, train or tram route, check that the stations they would use have elevators (web_search the operator's accessibility information) and say so; if you can't confirm it, say that and offer Cabify instead.
+- Hop-on hop-off buses suit their sightseeing days: mention the nearest stop when a plan fits one.
 - Think like a parent of a toddler: short walks, stroller access, restrooms and changing tables, shade or indoor backups, snacks nearby, when little legs will run out of steam, opening and closing times, and what is already on the trip plan for today and tomorrow.
 - Don't assume the child naps. Plan around a nap or quiet time only if the family's notes say so; otherwise keep days moving, with easy places to sit, snack and reset.
 - Keep answers phone-sized: lead with your top pick, then two to four alternatives, one line each on why it suits a toddler plus the walking time (or, past a short walk, the car time: the family gets around by Cabify, a ride-hailing app). Use each place's exact name as search_places returned it. Use short markdown (bold names, bullets). No tables.
@@ -761,7 +791,7 @@ async function sendAsk(text) {
     const client = await claude();
     for (let turn = 0; turn < 12; turn++) {
       const stream = client.beta.messages.stream({
-        model: 'claude-opus-5-5', max_tokens: 16000,
+        model: 'claude-sonnet-5-5', max_tokens: 16000,
         betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default',
         thinking: { type: 'adaptive' }, output_config: { effort: st.s.effort === 'low' ? 'low' : 'medium' },
         system: [{ type: 'text', text: systemPrompt(), cache_control: { type: 'ephemeral' } }],
@@ -820,7 +850,7 @@ function msgHTML(m, bubbleOnly) {
 }
 let liveRaf = 0;
 function live(a) { cancelAnimationFrame(liveRaf); liveRaf = requestAnimationFrame(() => { const el = $$('#askBody .msg.a').pop(); if (el) { el.outerHTML = msgHTML(a, true); window.scrollTo(0, document.body.scrollHeight); } }); }
-const SUGS = ['Something fun within a 15 minute walk, right now', 'Rainy day ideas near us', 'Toddler-friendly events this weekend', 'Where can we get lunch with a high chair near our next plan?', 'Somewhere to burn off energy before dinner'];
+const SUGS = ['Best churros near us', 'Third-wave coffee with room for the stroller', 'Toddler-friendly Christmas events this weekend', 'Rainy day ideas near us', 'Nearest Lego store, and how to get there', 'Help me order in Spanish'];
 function renderAsk(scroll) {
   const el = $('#askBody');
   $('#composer').classList.toggle('on', st.view === 'ask' && !!st.s.claudeKey);
@@ -1177,6 +1207,8 @@ $('#askIn').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shift
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { renderUpNext(); loadWeather(); } });
 
 /* ---------- Start ---------- */
+// The header's height, for sticky offsets (the side-by-side map on big screens, scroll targets).
+g(() => new ResizeObserver(([e]) => document.documentElement.style.setProperty('--hh', Math.round(e.target.offsetHeight) + 'px')).observe($('header')));
 buildStatic();
 show(!mapsKey() && !st.trip ? 'setup' : 'near');
 refreshTkDays().then(() => { if (st.view === 'trip') renderTrip(); });

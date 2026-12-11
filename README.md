@@ -3,9 +3,11 @@
 A private travel helper for your phone, built for travelling with a toddler.
 
 - **Trip**: your travel spreadsheet, grouped by day, with today highlighted. Copy confirmation numbers, open links, and jump to "toddler stuff nearby" from any stop.
-- **Nearby**: one tap for playgrounds, indoor play, museums, zoos and aquariums, libraries, coffee and treats, Christmas (markets, nativity scenes, ice rinks), and pharmacies and groceries. Pick how far: a 10 minute walk, a 10 minute drive, 20 minutes on transit, or anywhere. Each place shows a rough time for that choice, open/closing-soon, and Google's kid-friendly, restroom and step-free flags. **Cabify** copies the place's address to paste into the Cabify app (Cabify has no public link or API for starting a ride from another app). When rain is coming it highlights indoor options. Search from where you are, a stop on today's plan, or any address.
+- **Nearby**: one tap for playgrounds, indoor play, museums, zoos and aquariums, libraries, coffee and treats (specialty coffee, churros, gelato, tiramisu), Christmas (markets, nativity scenes, ice rinks), and pharmacies and organic groceries. Pick how far: a 10 minute walk, a 10 minute drive, 20 minutes on transit, or anywhere. Each place shows a rough time for that choice, open/closing-soon, and Google's kid-friendly, restroom and step-free flags. **Cabify** copies the place's address to paste into the Cabify app (Cabify has no public link or API for starting a ride from another app). When rain is coming it highlights indoor options. Search from where you are, a stop on today's plan, or any address.
 - **Tickets**: boarding passes, train and museum tickets and booking PDFs, kept on the phone and readable with no signal. Each PDF is turned into page pictures when you add it, so QR codes open instantly at the gate. The app guesses each ticket's day from the text, and the Trip view shows a Tickets button on those days. The screen stays on while a ticket is open.
-- **Ask**: a personal travel agent (Claude). It knows your plan, where you are and the weather, searches Google Maps for real places, and searches the web for events ("toddler events this weekend near the hotel").
+- **Ask**: a personal travel agent (Claude). It knows your plan, where you are and the weather, searches Google Maps for real places, and searches the web for events ("toddler events this weekend near the hotel"). It also knows the family's interests for this trip (the `INTERESTS` list in `app.js`): it ranks picks by them, helps with Spanish phrases and translation, and checks that metro and train stations have elevators before suggesting them for the stroller.
+
+Made for a phone first. On a tablet the column widens and results run two across; on a laptop or iPad in landscape the tabs move to a rail on the left and Map shows the map beside the list.
 
 ## Privacy
 
@@ -60,7 +62,7 @@ Any layout works. The app looks for columns like Date, Time, Name/Activity, Type
 
 ### 5. Turn on the travel agent (optional)
 
-Create an API key at console.anthropic.com (API keys) and set a monthly spend limit there. Paste it into Setup → Travel agent. It uses Claude Opus 5.5 with Google Maps, weather and web search; a typical question costs a few cents. "Quick" answers in Setup make it faster and cheaper.
+Create an API key at console.anthropic.com (API keys) and set a monthly spend limit there. Paste it into Setup → Travel agent. It uses Claude Sonnet 5.5 with Google Maps, weather and web search; a typical question costs a few cents. "Quick" answers in Setup make it faster and cheaper.
 
 ## Good to know
 
