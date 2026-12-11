@@ -93,7 +93,7 @@ const IC = {
 };
 const CATS = [
   // Playgrounds covers both: outdoor playgrounds and indoor play, which is tagged Indoor and ranks first when rain is likely.
-  { id: 'play', label: 'Playgrounds', sub: 'Indoor + outdoor', q: ['playground', 'indoor play area for toddlers'], indoor: true,
+  { id: 'play', label: 'Playgrounds', q: ['playground', 'indoor play area for toddlers'], indoor: true,
     favor: { q: 'indoor play area for toddlers', tag: 'Indoor', rainOnly: true } },
   { id: 'museum', label: 'Museums', q: ['museum', 'immersive art exhibition', "children's museum"], indoor: true },
   { id: 'animals', label: 'Zoo & aquarium', q: ['zoo', 'aquarium', 'petting farm'], indoor: true },
@@ -190,7 +190,7 @@ async function geocode(q) {
   G[q] = r; S.set('geo', G); return r;
 }
 const dirUrl = p => `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(p.name + (p.addr ? ', ' + p.addr : ''))}` +
-  (p.id ? `&destination_place_id=${encodeURIComponent(p.id)}` : '') + (travelMode(p.km) ? `&travelmode=${{ walk: 'walking', drive: 'driving', transit: 'transit' }[travelMode(p.km)]}` : '');
+  (p.id && !p.id.startsWith('pick-') ? `&destination_place_id=${encodeURIComponent(p.id)}` : '') + (travelMode(p.km) ? `&travelmode=${{ walk: 'walking', drive: 'driving', transit: 'transit' }[travelMode(p.km)]}` : '');
 const searchUrl = q => `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(q)}`;
 
 /* ---------- Location & weather ---------- */
@@ -512,7 +512,7 @@ function todayStops() {
 
 /* ---------- Render: Nearby ---------- */
 function buildStatic() {
-  $('#cats').innerHTML = CATS.map(c => `<button class="cat" data-cat="${c.id}"><svg viewBox="0 0 24 24" aria-hidden="true">${IC[c.id]}</svg>${esc(c.label)}${c.sub ? `<small>${esc(c.sub)}</small>` : ''}</button>`).join('');
+  $('#cats').innerHTML = CATS.map(c => `<button class="cat" data-cat="${c.id}"><svg viewBox="0 0 24 24" aria-hidden="true">${IC[c.id]}</svg>${esc(c.label)}</button>`).join('');
   $('#rangeSeg').innerHTML = Object.entries(RANGES).map(([k, r]) => `<button data-r="${k}" aria-label="${r.label}">${r.label.replace(/^(\d+ min) /, '$1<br>')}</button>`).join('');
 }
 function renderNear() {
@@ -636,10 +636,11 @@ function baseHTML(k) {
   const { night, arrive, leave } = baseFor(k), b = night || leave;
   if (!b) return '';
   const row = (h, v) => `<div class="bt"><span>${h}</span>${esc(v)}</div>`, q = b.where || b.name;
+  locateStop(q); // a hotel without coordinates is looked up once, so its count shows without a tap
   return `<div class="base"><div class="bk">Home base${b.city ? ' · ' + esc(b.city) : ''}</div><div class="bn">${esc(b.name)}</div>
     ${leave ? row('Check-out', leave === b ? leave.checkOut : `${leave.name}: ${leave.checkOut}`) : ''}${arrive ? row('Check-in', arrive.checkIn) : ''}
     ${arrive?.note ? `<p class="bnote">${esc(arrive.note)}</p>` : ''}
-    <div><a class="chip" href="${esc(searchUrl(q))}" target="_blank" rel="noopener">Map</a> <button class="chip" data-gostop="${esc(q)}" data-label="${esc(b.name)}">Toddler stuff nearby</button></div></div>`;
+    <div><a class="chip" href="${esc(searchUrl(q))}" target="_blank" rel="noopener">Map</a> ${snearBtn(q, 'base ' + k)}</div>${snearPanel(q, 'base ' + k)}</div>`;
 }
 // Places picked before the trip also come with the booking details. Each set is added to Saved once, so a
 // place removed from Saved stays removed.
@@ -648,6 +649,44 @@ function mergeSaved(sv) {
   const have = new Set(st.saved.map(p => p.id));
   st.saved.push(...sv.places.filter(p => p.id && !have.has(p.id)).map(p => ({ ...p, at: Date.now() })));
   S.set('saved', st.saved); S.set('savedRev', sv.rev);
+}
+
+// Saved places within a 15-minute walk (toddler pace) of a plan stop or hotel. Hotels with coordinates in the
+// booking details need no lookup; other stops are found once with Google Maps, and geocode keeps them on the phone.
+const NEAR_MIN = 15, snearOpen = new Set(), snearErr = {}, snearBusy = new Set();
+function posFor(q) {
+  const w = t => fold(t).replace(/[^a-z0-9]+/g, ' ').trim(), f = w(q), same = n => n && (n === q || (f.length >= 10 && (w(n).includes(f) || f.includes(w(n)))));
+  const s = stays().find(x => x.lat != null && (same(x.where) || same(x.name))); // a plan row for the hotel, its name maybe cut short
+  return s ? { lat: s.lat, lng: s.lng } : S.get('geo', {})[q] || null;
+}
+const nearSaved = pos => st.saved.filter(p => p.lat != null).map(p => ({ p, km: hav(pos, p) })).map(x => ({ ...x, min: walkMin(x.km) })).sort((a, b) => a.min - b.min);
+// Open state is per day and place: the same hotel shows on several days, and a tap opens only the one tapped.
+function snearBtn(q, k = '') {
+  const id = `${k}|${q}`, pos = posFor(q), n = pos && st.saved.length ? nearSaved(pos).filter(x => x.min <= NEAR_MIN).length : null;
+  const text = n == null ? 'Saved places nearby' : n ? `${n} saved within a ${NEAR_MIN}-min walk` : `No saved places within ${NEAR_MIN} min`;
+  return `<button class="chip${n ? ' hit' : ''}" data-snear="${esc(id)}" aria-expanded="${snearOpen.has(id)}">${text}</button>`;
+}
+function snearPanel(q, k = '') {
+  if (!snearOpen.has(`${k}|${q}`)) return '';
+  const pos = posFor(q), box = h => `<div class="snear">${h}</div>`;
+  if (!pos) return box(`<p>${snearErr[q] ? esc(snearErr[q]) : '<span class="spin"></span> Finding it on the map…'}</p>`);
+  if (!st.saved.length) return box('<p>Your saved list is empty. Tap Save on a place to keep it there.</p>');
+  const all = nearSaved(pos), near = all.filter(x => x.min <= NEAR_MIN);
+  if (!near.length) return box(`<p>Nothing on your saved list within a ${NEAR_MIN}-minute walk.${all[0] ? ` Closest: ${esc(all[0].p.name)}, ${all[0].min} min walk.` : ''}</p>`);
+  return box(`<div class="sk">Saved, within a ${NEAR_MIN}-minute walk</div><ul>${near.map(({ p, km, min }) =>
+    `<li><a href="${esc(dirUrl({ ...p, km }))}" target="_blank" rel="noopener">${esc(p.name)}</a><span>${min} min walk${p.type ? ' · ' + esc(p.type) : ''}</span>${p.when ? `<span class="when">${esc(p.when)}</span>` : ''}</li>`).join('')}</ul>`);
+}
+async function locateStop(q) {
+  if (posFor(q) || snearBusy.has(q) || snearErr[q]) return;
+  if (!mapsKey()) { snearErr[q] = 'This copy of the app has no Google Maps key, so it can’t find this place on the map.'; return; }
+  snearBusy.add(q);
+  try { await geocode(q); } catch { snearErr[q] = 'Couldn’t find this place on the map.'; }
+  snearBusy.delete(q); if (st.view === 'trip') renderTrip();
+}
+function toggleSnear(id) {
+  const q = id.slice(id.indexOf('|') + 1);
+  if (snearOpen.has(id)) snearOpen.delete(id); else { snearOpen.add(id); delete snearErr[q]; locateStop(q); }
+  renderTrip();
 }
 
 /* ---------- Render: Trip ---------- */
@@ -663,7 +702,7 @@ function renderTrip() {
   if (st.tripTab === '__saved') { el.innerHTML = seg + savedHTML(true); return; }
   const tab = st.trip.tabs.find(t => t.name === st.tripTab), its = tabItems(tab).filter(i => i.title || i.extra.length);
   const now = new Date(), tk = dkey(now), dated = tab.roles.date >= 0 && its.some(i => i.date);
-  const near = !/book|reserv|confirm/i.test(tab.name); // a bookings list (flights, trains, hotels) gets no "Toddler stuff nearby" button
+  const near = !/book|reserv|confirm/i.test(tab.name); // a bookings list (flights, trains, hotels) gets no "Saved places nearby" button
   let body = '';
   // Booking details from the relay go under the plan item they belong to (same day, and the item's name
   // contains the detail's "match"). Any left over show as entries of their own. Main plan tab only.
@@ -698,7 +737,8 @@ function renderTrip() {
       const list = byTime(groups.get(k)), d = k === 'zz' ? null : new Date(k + 'T00:00'), n = d && firstDay ? Math.round((d - firstDay) / 864e5) + 1 : null;
       body += `<div class="day"><h2>${k === 'zz' ? 'No date' : esc(fmtDay(d))}</h2>${n ? `<span class="muted small">Day ${n}</span>` : ''}${k === tk ? '<span class="badge">Today</span>' : ''}${st.tkDays?.has(k) ? `<button class="chip" data-tkday="${k}">Tickets</button>` : ''}</div>`;
       if (baseOn && k !== 'zz') body += baseHTML(k);
-      body += list.length ? list.map(i => itemHTML(i, k !== 'zz' && (k < tk || (k === tk && over(i))), near)).join('') : `<p class="muted small">${k === tk ? 'Nothing on the plan today.' : 'Nothing planned yet.'}</p>`;
+      if (near && (k === tk || k === dkey(addDays(now, 1)))) list.forEach(i => snearOk(i) && locateStop(i.q));
+      body += list.length ? list.map(i => itemHTML(i, k !== 'zz' && (k < tk || (k === tk && over(i))), near, k)).join('') : `<p class="muted small">${k === tk ? 'Nothing on the plan today.' : 'Nothing planned yet.'}</p>`;
     }
   } else body = `<div style="margin-top:8px">${its.map(i => itemHTML(i, false, near)).join('')}</div>`;
   el.innerHTML = seg + (body || '<p class="muted">This tab is empty.</p>') + `<p class="small muted" style="margin-top:18px">From ${esc(st.trip.source)}, ${esc(new Date(st.trip.at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }))}. Columns look wrong? Fix them in Setup.</p>`;
@@ -715,7 +755,9 @@ function byTime(list) {
 const detHTML = (e, bare) => `<div class="det">${bare ? '' : `<div class="dk">${esc([e.kind, e.title].filter(Boolean).join(' · '))}</div>`}
   ${e.facts?.length ? `<dl>${e.facts.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>` : ''}${e.notes ? `<p>${esc(e.notes)}</p>` : ''}
   ${e.where || e.conf ? `<div>${e.where ? `<a class="chip" href="${esc(searchUrl(e.where))}" target="_blank" rel="noopener">Map</a> ` : ''}${e.conf ? `<button class="chip" data-copy="${esc(e.conf)}">${esc(e.conf)} · copy</button>` : ''}</div>` : ''}</div>`;
-function itemHTML(i, past, near = true) {
+// A row that only names a city gets no saved-places button: a walk from the middle of town says little.
+const snearOk = i => i.q && !(i.q === i.city && !i.location);
+function itemHTML(i, past, near = true, k = '') {
   const t = i.end ? `${fmtDay(i.date).replace(/^\w+, /, '')}–${fmtDay(i.end).replace(/^\w+, /, '')}` : '';
   return `<div class="it${past ? ' past' : ''}"><div class="tm">${esc(i.time || (isStay(i) ? 'Stay' : ''))}</div><div>
     ${i.kind && i.kind !== i.title ? `<div class="kd">${esc(i.kind)}</div>` : ''}<div class="tt">${esc(i.title)}</div>
@@ -725,7 +767,8 @@ function itemHTML(i, past, near = true) {
     ${i.extra.length ? `<div class="xf">${i.extra.map(([h, v]) => safeUrl(v) ? `<b>${esc(h)}:</b> <a href="${esc(v)}" target="_blank" rel="noopener">link</a>` : `<b>${esc(h)}:</b> ${esc(v)}`).join(' · ')}</div>` : ''}
     ${i.cost ? `<div class="xf"><b>Cost:</b> ${esc(i.cost)}</div>` : ''}
     ${st.s.showDetails && i.det ? i.det.map(e => detHTML(e, i.loose)).join('') : ''}
-    <div>${i.conf ? `<button class="chip" data-copy="${esc(i.conf)}">Conf. ${esc(i.conf)} · copy</button> ` : ''}${i.map ? `<a class="chip" href="${esc(i.map)}" target="_blank" rel="noopener">Map</a> ` : ''}${i.link && i.link !== i.map ? `<a class="chip" href="${esc(i.link)}" target="_blank" rel="noopener">Open link</a> ` : ''}${i.q && near ? `<button class="chip" data-gostop="${esc(i.q)}" data-label="${esc(i.title)}">Toddler stuff nearby</button>` : ''}</div>
+    <div>${i.conf ? `<button class="chip" data-copy="${esc(i.conf)}">Conf. ${esc(i.conf)} · copy</button> ` : ''}${i.map ? `<a class="chip" href="${esc(i.map)}" target="_blank" rel="noopener">Map</a> ` : ''}${i.link && i.link !== i.map ? `<a class="chip" href="${esc(i.link)}" target="_blank" rel="noopener">Open link</a> ` : ''}${near && snearOk(i) ? snearBtn(i.q, k) : ''}</div>
+    ${near && snearOk(i) ? snearPanel(i.q, k) : ''}
   </div></div>`;
 }
 function savedHTML(full) {
@@ -1234,6 +1277,7 @@ document.addEventListener('click', async e => {
   else if (d.sug) sendAsk(d.sug);
   else if (d.goto) show(d.goto);
   else if (d.gostop) goStop(d.gostop, d.label);
+  else if (d.snear) toggleSnear(d.snear);
   else if (d.tt) { st.tripTab = d.tt; renderTrip(); }
   else if (d.rmtab && st.trip?.tabs.length > 1) {
     if (!b.dataset.armed) { b.dataset.armed = '1'; b.classList.add('armed'); b.textContent = 'Remove?'; return; }

@@ -80,7 +80,6 @@ main{padding:16px max(16px,env(safe-area-inset-left)) calc(96px + env(safe-area-
 .cat svg{width:26px;height:26px;stroke:var(--blue2);fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .cat.on{background:var(--blue);border-color:var(--blue);color:var(--cream)}.cat.on svg{stroke:var(--cream)}
 .cat.hi{box-shadow:inset 0 0 0 2px var(--coral)}
-.cat small{display:block;margin-top:-3px;font:400 10px/1.2 var(--mono);color:var(--sub)}.cat.on small{color:var(--cream)}
 .search{display:flex;gap:8px;margin-bottom:12px}
 .search input{flex:1;border:1px solid var(--line);background:var(--card);border-radius:12px;padding:10px 12px;min-height:44px;font-size:16px}
 .btn{border:0;border-radius:999px;background:var(--blue);color:var(--cream);font-weight:600;padding:0 18px;min-height:44px;cursor:pointer}
@@ -150,6 +149,15 @@ main{padding:16px max(16px,env(safe-area-inset-left)) calc(96px + env(safe-area-
 .base .bt span{display:inline-block;min-width:84px;font:700 11px/1.4 var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--sub)}
 .base .bnote{font-size:13px;color:var(--sub);margin:4px 0 0}
 .base .chip{margin-top:8px}
+/* Saved places within a 15-minute walk of a plan stop or hotel */
+.chip.hit{background:var(--yellow);color:var(--black);font-weight:600}
+.snear{margin-top:8px;padding:10px 12px;border-radius:12px;background:var(--soft)}
+.snear p{margin:0;font-size:14px;color:var(--sub)}
+.snear .sk{font:700 11px/1.4 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--blue2);margin-bottom:6px}
+.snear ul{margin:0;padding:0;list-style:none;display:grid;gap:8px}
+.snear li{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px;font-size:14px}
+.snear li a{font-weight:600}.snear li span{font-size:13px;color:var(--sub)}
+.snear li .when{font:700 12px/1.4 var(--mono);color:var(--coralink)}
 .pc .when{font:700 12px/1.4 var(--mono);color:var(--coralink);margin-top:6px}
 .pc .pnote{font-size:14px;color:var(--sub);margin-top:4px}
 .it .xf b{font-weight:600;color:var(--ink)}
