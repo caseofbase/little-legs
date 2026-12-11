@@ -20,10 +20,10 @@
 <style>
 /* BRAND: ReidTravel, Modern Bold (see the brand guide canvas).
    COLOUR: cream ground #F3EFE6, electric blue #1E44F2 (header, primary actions), hot coral #FF5A4F (chips, saved,
-   kind labels), yellow #FFD22E (location, Today, Up next), black #111111 (text, stripes). Flat blocks, no gradients.
+   kind labels), yellow #FFD22E (location, Today, Up next), black #111111 (text, blocks). Flat blocks, no gradients.
    TYPE: Anton, uppercase, for headings and the wordmark; Archivo for body; Space Mono for small labels and times.
    MARK: a tile with a heavy "RT" and a dot (yellow tile, black letters, coral dot in the header; blue tile, cream
-   letters, yellow dot as the app icon). MOTIFS: black-and-yellow crossing stripes under the header, coral waves,
+   letters, yellow dot as the app icon). MOTIFS: coral waves,
    a black block grid, the yellow sun.
    LAYOUT: phone first: one column, blue header, bottom tab bar, safe-area padding everywhere.
    Wider screens (see the end of this sheet): a wider column from 768px, and from 1024px a tab rail on the left
@@ -44,8 +44,8 @@ a{color:var(--blue2)}
 h1,h2,h3{font-family:var(--hd);font-weight:400;line-height:1.02;margin:0;text-wrap:balance;letter-spacing:.01em;text-transform:uppercase}
 .wrap{max-width:720px;margin:0 auto}
 
-/* Header: blue block with the RT tile and wordmark, over a band of black-and-yellow crossing stripes */
-header{position:sticky;top:0;z-index:20;background:linear-gradient(var(--blue),var(--blue)) top/100% calc(100% - 6px) no-repeat,repeating-linear-gradient(-45deg,var(--black) 0 7px,var(--yellow) 7px 14px);color:var(--cream);padding:calc(env(safe-area-inset-top) + 10px) max(16px,env(safe-area-inset-right)) 18px max(16px,env(safe-area-inset-left))}
+/* Header: blue block with the RT tile and wordmark */
+header{position:sticky;top:0;z-index:20;background:var(--blue);color:var(--cream);padding:calc(env(safe-area-inset-top) + 10px) max(16px,env(safe-area-inset-right)) 12px max(16px,env(safe-area-inset-left))}
 header .row{display:flex;align-items:center;gap:10px}
 header h1{font-size:30px;letter-spacing:.02em;display:flex;align-items:center;gap:10px}
 header h1 svg{width:34px;height:34px;flex:none}
