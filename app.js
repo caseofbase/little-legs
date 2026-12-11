@@ -241,7 +241,9 @@ const MON = { jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5, jul: 6, aug: 7, se
 const MRX = '(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\\.?';
 function mkDate(y, m, d) {
   if (!(m >= 0 && m <= 11 && d >= 1 && d <= 31)) return null;
-  if (y == null) { const now = new Date(); y = now.getFullYear(); if (now - new Date(y, m, d) > 120 * 864e5) y++; }
+  // No year given: use the one that puts the date between 4 months ago and 8 months ahead, so a trip
+  // over New Year keeps its December days in December's year after January 1.
+  if (y == null) { const now = new Date(), ago = now - new Date(now.getFullYear(), m, d); y = now.getFullYear() + (ago > 120 * 864e5 ? 1 : ago < -245 * 864e5 ? -1 : 0); }
   const t = new Date(y, m, d); return t.getMonth() === m ? t : null;
 }
 function dateAt(s) {
@@ -627,15 +629,22 @@ function renderTrip() {
   const near = !/book|reserv|confirm/i.test(tab.name); // a bookings list (flights, trains, hotels) gets no "Toddler stuff nearby" button
   let body = '';
   if (dated) {
-    const groups = new Map(); its.forEach(i => { const k = i.date ? dkey(i.date) : 'zz'; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(i); });
-    const keys = [...groups.keys()].sort(), firstDay = its.reduce((m, i) => i.date && (!m || i.date < m) ? i.date : m, null);
-    const live = keys.some(k => k !== 'zz' && k >= tk) && keys[0] < tk, past = live ? keys.filter(k => k !== 'zz' && k < tk) : [];
-    if (past.length && !st.showPast) body += `<button class="btn alt" data-showpast style="margin-top:6px">Show ${past.length} earlier day${past.length > 1 ? 's' : ''}</button>`;
+    // While the trip is on, it opens at today: earlier days fold away behind a button, and a stay that began
+    // earlier but runs through today (a hotel, a rental) moves up to today so it isn't hidden with its first day.
+    const firstDay = its.reduce((m, i) => i.date && (!m || i.date < m) ? i.date : m, null);
+    const lastKey = its.reduce((m, i) => { const k = i.date ? dkey(i.end || i.date) : ''; return k > m ? k : m; }, '');
+    const during = dkey(firstDay) <= tk && tk <= lastKey;
+    const groups = new Map(), add = (k, i) => { if (!groups.has(k)) groups.set(k, []); if (i) groups.get(k).push(i); };
+    if (during) add(tk);
+    its.forEach(i => add(!i.date ? 'zz' : during && i.end && dkey(i.date) < tk && dkey(i.end) >= tk ? tk : dkey(i.date), i));
+    const keys = [...groups.keys()].sort(), past = during ? keys.filter(k => k !== 'zz' && k < tk) : [];
+    const nm = now.getHours() * 60 + now.getMinutes(), over = i => !i.end && timeMin(i.time) != null && timeMin(i.time) < nm - 60;
+    if (past.length) body += `<button class="btn alt" data-showpast style="margin-top:6px">${st.showPast ? 'Hide earlier days' : `Show ${past.length} earlier day${past.length > 1 ? 's' : ''}`}</button>`;
     for (const k of keys) {
       if (past.includes(k) && !st.showPast) continue;
-      const list = groups.get(k), d = list[0].date, n = d && firstDay ? Math.round((d - addDays(firstDay, 0)) / 864e5) + 1 : null;
+      const list = groups.get(k), d = k === 'zz' ? null : new Date(k + 'T00:00'), n = d && firstDay ? Math.round((d - firstDay) / 864e5) + 1 : null;
       body += `<div class="day"><h2>${k === 'zz' ? 'No date' : esc(fmtDay(d))}</h2>${n ? `<span class="muted small">Day ${n}</span>` : ''}${k === tk ? '<span class="badge">Today</span>' : ''}${st.tkDays?.has(k) ? `<button class="chip" data-tkday="${k}">Tickets</button>` : ''}</div>`;
-      body += list.map(i => itemHTML(i, k < tk && k !== 'zz', near)).join('');
+      body += list.length ? list.map(i => itemHTML(i, k !== 'zz' && (k < tk || (k === tk && over(i))), near)).join('') : '<p class="muted small">Nothing on the plan today.</p>';
     }
   } else body = `<div style="margin-top:8px">${its.map(i => itemHTML(i, false, near)).join('')}</div>`;
   el.innerHTML = seg + (body || '<p class="muted">This tab is empty.</p>') + `<p class="small muted" style="margin-top:18px">From ${esc(st.trip.source)}, ${esc(new Date(st.trip.at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }))}. Columns look wrong? Fix them in Setup.</p>`;
@@ -1152,7 +1161,7 @@ document.addEventListener('click', async e => {
     itemsMemo = null; S.set('trip', st.trip); renderSetup(); renderNear(); toast(`Removed ${n} from this phone`);
   }
   else if (d.unhide !== undefined) { st.hidden = []; S.set('hiddenTabs', []); renderSetup(); toast('Import or sync the sheet again to bring those tabs back'); }
-  else if (d.showpast !== undefined) { st.showPast = true; renderTrip(); }
+  else if (d.showpast !== undefined) { st.showPast = !st.showPast; renderTrip(); }
   else if (d.copy) toast(await copyText(d.copy) ? 'Copied' : 'Couldn’t copy. Long-press to select instead.');
   else if (d.tk) openTicket(d.tk);
   else if (d.tkclose !== undefined) closeTicket();
@@ -1211,7 +1220,7 @@ $('#askForm').addEventListener('submit', e => { e.preventDefault(); if (st.busy)
 const grow = () => { const t = $('#askIn'); t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight, 140) + 'px'; };
 $('#askIn').addEventListener('input', grow);
 $('#askIn').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && matchMedia('(hover:hover)').matches) { e.preventDefault(); $('#askForm').requestSubmit(); } });
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { renderUpNext(); loadWeather(); } });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { renderUpNext(); loadWeather(); if (st.view === 'trip') renderTrip(); } });
 
 /* ---------- Start ---------- */
 // The header's height, for sticky offsets (the side-by-side map on big screens, scroll targets).
