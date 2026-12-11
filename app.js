@@ -87,7 +87,8 @@ const CATS = [
   { id: 'library', label: 'Libraries', q: 'public library', indoor: true },
   { id: 'coffee', label: 'Coffee & treats', q: ['specialty coffee', 'churros', 'gelato', 'tiramisu dessert shop'] },
   { id: 'xmas', label: 'Christmas', q: ['Christmas market', 'nativity scene', 'ice skating rink'] },
-  { id: 'shop', label: 'Pharmacy & groceries', q: ['pharmacy', 'organic grocery store'] },
+  // favor: places this search returns are tagged and ranked as if they were half as far away.
+  { id: 'shop', label: 'Pharmacy & groceries', q: ['pharmacy', 'grocery store', 'organic grocery store'], favor: { q: 'organic grocery store', tag: 'Organic' } },
 ];
 // m is the search radius; mode picks which time each result shows and how Directions opens.
 const RANGES = { w10: { label: '10 min walk', mode: 'walk', m: 700, restrict: true },
@@ -545,14 +546,14 @@ function cardHTML(p, i, opt = {}) {
   const photo = opt.photo !== false && p.photo, saved = st.saved.some(s => s.id === p.id);
   const dist = p.km != null ? `${fmtDist(p.km)} · ${tripTime(p.km)}` : '';
   const rate = p.rating ? `★ ${Number(p.rating).toFixed(1)}${p.n ? ` (${Number(p.n).toLocaleString()})` : ''}` : '';
-  const tags = [p.kids && 'Good for kids', p.wc && 'Restroom', p.kmenu && 'Kids menu', p.step && 'Step-free entrance'].filter(Boolean);
+  const tags = [p.fav && `<span class="tag fav">${esc(p.fav)}</span>`, p.kids && 'Good for kids', p.wc && 'Restroom', p.kmenu && 'Kids menu', p.step && 'Step-free entrance'].filter(Boolean);
   const num = i != null ? `<span class="n">${i + 1}</span>` : '';
   return `<article class="pc${photo ? '' : ' nophoto'}" id="pc-${esc(p.id)}">
     ${photo ? `<div class="ph"><img src="${esc(p.photo)}" alt="" loading="lazy">${num}</div>` : ''}
     <div><h3>${!photo && i != null ? `${i + 1}. ` : ''}${esc(p.name)}</h3>
     <div class="meta">${[esc(p.type), dist].filter(Boolean).join(' · ')}</div>
     ${rate || p.hours ? `<div class="meta">${[rate, p.hours ? `<span class="${p.hours.cls}">${esc(p.hours.text)}</span>` : ''].filter(Boolean).join(' · ')}</div>` : ''}
-    ${tags.length ? `<div class="tags">${tags.map(t => `<span class="tag">${t}</span>`).join('')}</div>` : ''}
+    ${tags.length ? `<div class="tags">${tags.map(t => t.startsWith('<') ? t : `<span class="tag">${t}</span>`).join('')}</div>` : ''}
     <div class="acts"><a class="go" href="${esc(dirUrl(p))}" target="_blank" rel="noopener">Directions</a>
       <button data-cabify="${esc(p.id)}" aria-label="Copy the address for Cabify">Cabify</button>
       <button data-save="${esc(p.id)}" class="${saved ? 'saved' : ''}">${saved ? 'Saved' : 'Save'}</button>
@@ -569,8 +570,10 @@ async function runSearch() {
     const lists = await Promise.all(qs.map(q => places(q, st.center, { range: st.range, openNow: st.openNow })));
     if (seq !== searchSeq) return;
     const m = new Map(); lists.flat().forEach(p => m.has(p.id) || m.set(p.id, p));
-    const R = RANGES[st.range];
-    st.results = [...m.values()].filter(p => !R.restrict || p.km == null || p.km <= R.m / 1000 * 1.45).sort((a, b) => (a.km ?? 99) - (b.km ?? 99));
+    const R = RANGES[st.range], fav = !st.query && cat?.favor, favIds = new Set(fav ? (lists[qs.indexOf(fav.q)] || []).map(p => p.id) : []);
+    const rank = p => (p.km ?? 99) * (favIds.has(p.id) ? 0.5 : 1);
+    st.results = [...m.values()].filter(p => !R.restrict || p.km == null || p.km <= R.m / 1000 * 1.45)
+      .map(p => favIds.has(p.id) ? { ...p, fav: fav.tag } : p).sort((a, b) => rank(a) - rank(b));
   } catch (e) { if (seq !== searchSeq) return; st.results = []; st.err = e.message === 'NOKEY' ? null : (e.message || 'Search failed'); }
   st.loading = false; renderResults();
 }
