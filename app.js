@@ -6,7 +6,7 @@
 // (if you turn on live sync), Open-Meteo (weather), and OpenAI (only when you use Ask, through your
 // own relay on Cloudflare in worker/, which holds the OpenAI key).
 
-import { respond } from './openai.js';
+import { respond, getDetails } from './openai.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -25,12 +25,13 @@ const mapsKey = () => st.s.mapsKey || builtInMapsKey; // a key typed in Setup wi
 
 const LANG = navigator.language || 'en-US';
 const DEF = { mapsKey: '', aiPass: '', imperial: /^en-(US|LR)$|^my/i.test(LANG), kids: '', rhythm: '', stroller: true, notes: '',
-  shareSensitive: false, sheetUrl: '', clientId: '', effort: 'medium' };
+  shareSensitive: false, sheetUrl: '', clientId: '', effort: 'medium', showDetails: false };
 const st = {
   s: { ...DEF, ...S.get('settings', {}) },
   trip: S.get('trip', null),
   hidden: S.get('hiddenTabs', []), // tab names removed in Setup; a full import or sync leaves them out
   saved: S.get('saved', []),
+  details: S.get('details', null), // booking details from the relay (see loadDetails)
   chat: S.get('chat', { api: [], view: [] }),
   center: S.get('center', null),
   range: S.get('range', 'w10'),
@@ -635,6 +636,19 @@ function renderTrip() {
   const now = new Date(), tk = dkey(now), dated = tab.roles.date >= 0 && its.some(i => i.date);
   const near = !/book|reserv|confirm/i.test(tab.name); // a bookings list (flights, trains, hotels) gets no "Toddler stuff nearby" button
   let body = '';
+  // Booking details from the relay go under the plan item they belong to (same day, and the item's name
+  // contains the detail's "match"). Any left over show as entries of their own. Main plan tab only.
+  const detOn = dated && tab.name === st.trip.primary && !!st.details?.items?.length;
+  if (detOn) {
+    body += `<label class="toggle dettog"><input type="checkbox" data-k="showDetails" ${st.s.showDetails ? 'checked' : ''}> Booking details: check-in times, seats, notes</label>`;
+    const loose = [];
+    for (const e of st.details.items) {
+      const it = e.match && its.find(i => i.date && dkey(i.date) === e.date && i.title.toLowerCase().includes(e.match.toLowerCase()));
+      if (it) (it.det ||= []).push(e); else loose.push(e);
+    }
+    if (st.s.showDetails) its.push(...loose.map(e => ({ tab: tab.name, date: new Date(e.date + 'T00:00'), end: null, time: e.time || '', kind: e.kind || '', title: e.title,
+      location: '', city: '', map: '', q: '', notes: '', conf: '', link: '', cost: '', extra: [], det: [e], loose: true })));
+  }
   if (dated) {
     // While the trip is on, it opens at today: earlier days fold away behind a button, and a stay that began
     // earlier but runs through today (a hotel, a rental) moves up to today so it isn't hidden with its first day.
@@ -649,13 +663,25 @@ function renderTrip() {
     if (past.length) body += `<button class="btn alt" data-showpast style="margin-top:6px">${st.showPast ? 'Hide earlier days' : `Show ${past.length} earlier day${past.length > 1 ? 's' : ''}`}</button>`;
     for (const k of keys) {
       if (past.includes(k) && !st.showPast) continue;
-      const list = groups.get(k), d = k === 'zz' ? null : new Date(k + 'T00:00'), n = d && firstDay ? Math.round((d - firstDay) / 864e5) + 1 : null;
+      const list = byTime(groups.get(k)), d = k === 'zz' ? null : new Date(k + 'T00:00'), n = d && firstDay ? Math.round((d - firstDay) / 864e5) + 1 : null;
       body += `<div class="day"><h2>${k === 'zz' ? 'No date' : esc(fmtDay(d))}</h2>${n ? `<span class="muted small">Day ${n}</span>` : ''}${k === tk ? '<span class="badge">Today</span>' : ''}${st.tkDays?.has(k) ? `<button class="chip" data-tkday="${k}">Tickets</button>` : ''}</div>`;
       body += list.length ? list.map(i => itemHTML(i, k !== 'zz' && (k < tk || (k === tk && over(i))), near)).join('') : '<p class="muted small">Nothing on the plan today.</p>';
     }
   } else body = `<div style="margin-top:8px">${its.map(i => itemHTML(i, false, near)).join('')}</div>`;
   el.innerHTML = seg + (body || '<p class="muted">This tab is empty.</p>') + `<p class="small muted" style="margin-top:18px">From ${esc(st.trip.source)}, ${esc(new Date(st.trip.at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }))}. Columns look wrong? Fix them in Setup.</p>`;
 }
+// Puts booking details that stand on their own in time order among the day's plan items, which keep their order.
+function byTime(list) {
+  const out = list.filter(i => !i.loose);
+  for (const l of list.filter(i => i.loose)) {
+    const t = timeMin(l.time), at = t == null ? -1 : out.findIndex(i => timeMin(i.time) != null && timeMin(i.time) > t);
+    if (at < 0) out.push(l); else out.splice(at, 0, l);
+  }
+  return out;
+}
+const detHTML = (e, bare) => `<div class="det">${bare ? '' : `<div class="dk">${esc([e.kind, e.title].filter(Boolean).join(' · '))}</div>`}
+  ${e.facts?.length ? `<dl>${e.facts.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>` : ''}${e.notes ? `<p>${esc(e.notes)}</p>` : ''}
+  ${e.where || e.conf ? `<div>${e.where ? `<a class="chip" href="${esc(searchUrl(e.where))}" target="_blank" rel="noopener">Map</a> ` : ''}${e.conf ? `<button class="chip" data-copy="${esc(e.conf)}">${esc(e.conf)} · copy</button>` : ''}</div>` : ''}</div>`;
 function itemHTML(i, past, near = true) {
   const t = i.end ? `${fmtDay(i.date).replace(/^\w+, /, '')}–${fmtDay(i.end).replace(/^\w+, /, '')}` : '';
   return `<div class="it${past ? ' past' : ''}"><div class="tm">${esc(i.time || (isStay(i) ? 'Stay' : ''))}</div><div>
@@ -665,6 +691,7 @@ function itemHTML(i, past, near = true) {
     ${i.notes ? `<div class="nt">${esc(i.notes)}</div>` : ''}
     ${i.extra.length ? `<div class="xf">${i.extra.map(([h, v]) => safeUrl(v) ? `<b>${esc(h)}:</b> <a href="${esc(v)}" target="_blank" rel="noopener">link</a>` : `<b>${esc(h)}:</b> ${esc(v)}`).join(' · ')}</div>` : ''}
     ${i.cost ? `<div class="xf"><b>Cost:</b> ${esc(i.cost)}</div>` : ''}
+    ${st.s.showDetails && i.det ? i.det.map(e => detHTML(e, i.loose)).join('') : ''}
     <div>${i.conf ? `<button class="chip" data-copy="${esc(i.conf)}">Conf. ${esc(i.conf)} · copy</button> ` : ''}${i.map ? `<a class="chip" href="${esc(i.map)}" target="_blank" rel="noopener">Map</a> ` : ''}${i.link && i.link !== i.map ? `<a class="chip" href="${esc(i.link)}" target="_blank" rel="noopener">Open link</a> ` : ''}${i.q && near ? `<button class="chip" data-gostop="${esc(i.q)}" data-label="${esc(i.title)}">Toddler stuff nearby</button>` : ''}</div>
   </div></div>`;
 }
@@ -701,6 +728,10 @@ function tripText() {
     if (!st.s.shareSensitive) { ['conf', 'cost'].forEach(k => t.roles[k] >= 0 && hide.add(t.roles[k])); (t.roles.money || []).forEach(i => hide.add(i)); }
     out += `\n## Tab: ${t.name}\n`;
     for (const r of t.rows.slice(t.hdr + 1)) { const parts = r.map((c, i) => c && !hide.has(i) ? `${H[i] || 'Column ' + (i + 1)}: ${c}` : '').filter(Boolean); if (parts.length) out += '- ' + parts.join(' | ') + '\n'; }
+  }
+  if (st.details?.items?.length) {
+    out += '\n## Booking details (from the booking documents)\n';
+    for (const e of st.details.items) out += `- ${e.date}${e.time ? ' ' + e.time : ''} · ${e.kind ? e.kind + ': ' : ''}${e.title}. ${(e.facts || []).map(([k, v]) => `${k}: ${v}`).join('. ')}${e.notes ? '. ' + e.notes : ''}${e.where ? '. Address: ' + e.where : ''}${st.s.shareSensitive && e.conf ? '. Confirmation: ' + e.conf : ''}\n`;
   }
   if (out.length > 150000) out = out.slice(0, 150000) + '\n[The trip data is longer than this and was cut off here.]';
   return out.replace(/<\/?trip>/gi, '');
@@ -1121,7 +1152,7 @@ function renderSetup() {
     <li>Your trip, keys, saved places and chats are stored only in this app’s storage on this phone. There is no server and no tracking.${builtInMapsKey ? ' The Google Maps key is the exception: it’s built into the app, like on any website with a map, and Google only accepts it from this site.' : ''}</li>
     <li><b>Google</b> receives your searches and the location they’re centred on (and reads your sheet if you use live sync).</li>
     <li><b>Open-Meteo</b> receives rounded coordinates to fetch the weather.</li>
-    <li><b>OpenAI</b> receives your question, location, weather, crew notes and the trip spreadsheet, only when you use Ask. It goes through your own relay on Cloudflare, which adds the OpenAI key and keeps no logs. The app asks OpenAI not to store the conversation. Columns that look like passports, cards, passwords or account numbers are never sent.</li>
+    <li><b>OpenAI</b> receives your question, location, weather, crew notes and the trip spreadsheet, only when you use Ask. It goes through your own relay on Cloudflare, which adds the OpenAI key and keeps no logs. The same relay gives the app your booking details (check-in times, seats, notes) when it has the passcode; they’re kept on this phone after that. The app asks OpenAI not to store the conversation. Columns that look like passports, cards, passwords or account numbers are never sent.</li>
     <li><b>Tickets</b> never leave this phone and aren’t shown to the travel agent. Adding a PDF loads a PDF reader (PDF.js) from jsDelivr; the file itself is read on the phone.</li>
    </ul>
    <label class="toggle"><input type="checkbox" data-k="shareSensitive" ${s.shareSensitive ? 'checked' : ''}> Also send confirmation numbers and costs when I Ask</label>
@@ -1201,6 +1232,8 @@ document.addEventListener('change', async e => {
     if (d.k === 'mapsKey' && (old || builtInMapsKey) && (old || builtInMapsKey) !== mapsKey()) { toast('Saved. Reloading to use the new key…'); setTimeout(() => location.reload(), 900); return; }
     if (d.k === 'imperial') { wxCache.clear(); loadWeather(); }
     if (d.k === 'clientId' && st.s.clientId) loadGis().catch(() => {});
+    if (d.k === 'aiPass' && st.s.aiPass) loadDetails(true);
+    if (d.k === 'showDetails') renderTrip();
     const ok = $('#ok-' + d.k); if (ok) { ok.classList.toggle('y', !!st.s[d.k]); ok.textContent = st.s[d.k] ? '✓' : ''; }
     toast('Saved on this phone'); return;
   }
@@ -1233,11 +1266,25 @@ $('#askIn').addEventListener('input', grow);
 $('#askIn').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && matchMedia('(hover:hover)').matches) { e.preventDefault(); $('#askForm').requestSubmit(); } });
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { renderUpNext(); loadWeather(); if (st.view === 'trip') renderTrip(); } });
 
+// Booking details (check-in times, seats, notes) come from the relay with the passcode and are kept on the
+// phone, so they work offline after the first time. From Setup it also says whether the passcode works.
+async function loadDetails(fromSetup) {
+  if (!st.s.aiPass) return;
+  try {
+    const j = await getDetails({ passcode: st.s.aiPass.trim() });
+    if (j?.items) { st.details = j; S.set('details', j); if (st.view === 'trip') renderTrip(); }
+    if (fromSetup) toast('Passcode works. Booking details are in My plan.');
+  } catch (e) {
+    if (fromSetup) toast(e.status === 401 ? 'That passcode didn’t work. Copy it again from 1Password (“ReidTravel travel agent passcode”).' : 'Saved. Couldn’t reach the travel agent to check it right now.');
+  }
+}
+
 /* ---------- Start ---------- */
 // The header's height, for sticky offsets (the side-by-side map on big screens, scroll targets).
 g(() => new ResizeObserver(([e]) => document.documentElement.style.setProperty('--hh', Math.round(e.target.offsetHeight) + 'px')).observe($('header')));
 buildStatic();
 show(!mapsKey() && !st.trip ? 'setup' : 'near');
+loadDetails();
 refreshTkDays().then(() => { if (st.view === 'trip') renderTrip(); });
 if (st.center) loadWeather();
 g(() => navigator.permissions.query({ name: 'geolocation' }).then(p => { if (p.state === 'granted') useMyLocation(true); }).catch(() => {}));

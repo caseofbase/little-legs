@@ -10,3 +10,9 @@ preview_urls = false
 # Requests carry the family's questions, so no request logs.
 [observability]
 enabled = false
+
+# The trip's booking details, served to the app only with the passcode. The data lives only here, never in
+# the repo. To replace it:  npx wrangler kv key put details --path <file.json> --binding TRIP --remote
+[[kv_namespaces]]
+binding = "TRIP"
+id = "7989805c52004153852305c99fd2b8c5"

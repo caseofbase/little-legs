@@ -2,6 +2,8 @@
 // app sends Ask's questions here with a passcode instead, and this Worker adds the OpenAI key on the way.
 // The key and the passcode live only in this Worker's secrets (OPENAI_API_KEY, PASSCODE), set with
 // `npx wrangler secret put`. Nothing is logged or stored: each request is passed straight through.
+// It also serves the trip's booking details (check-in times, seats, notes) to the app, behind the same
+// passcode. They live only in this Worker's KV store (binding TRIP, key "details"), never in the repo.
 
 const SITE = 'https://caseofbase.github.io';
 const LOCAL = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/; // for trying the app on a computer
@@ -14,16 +16,26 @@ export default {
   async fetch(req, env) {
     const origin = req.headers.get('Origin') || '';
     const cors = origin === SITE || LOCAL.test(origin) ? {
-      'Access-Control-Allow-Origin': origin, 'Access-Control-Allow-Methods': 'POST, OPTIONS',
+      'Access-Control-Allow-Origin': origin, 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
       'Access-Control-Allow-Headers': 'Content-Type, X-Passcode', 'Access-Control-Max-Age': '86400', Vary: 'Origin',
     } : { Vary: 'Origin' };
     const fail = (status, code, message) => Response.json({ error: { code, message } }, { status, headers: { ...cors, 'Cache-Control': 'no-store' } });
 
-    if (new URL(req.url).pathname !== '/v1/responses') return fail(404, 'not_found', 'Not found');
+    const path = new URL(req.url).pathname;
+    if (path !== '/v1/responses' && path !== '/v1/trip') return fail(404, 'not_found', 'Not found');
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
-    if (req.method !== 'POST') return fail(405, 'method_not_allowed', 'Use POST');
-    if (!env.OPENAI_API_KEY || !env.PASSCODE) return fail(500, 'not_set_up', 'The relay is missing its secrets');
+    if (!env.PASSCODE) return fail(500, 'not_set_up', 'The relay is missing its passcode');
     if (!(await same(req.headers.get('X-Passcode') || '', env.PASSCODE))) return fail(401, 'bad_passcode', 'Wrong passcode');
+
+    if (path === '/v1/trip') {
+      if (req.method !== 'GET') return fail(405, 'method_not_allowed', 'Use GET');
+      const details = await env.TRIP?.get('details');
+      if (!details) return fail(404, 'no_details', 'No booking details stored yet');
+      return new Response(details, { headers: { ...cors, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
+    }
+
+    if (req.method !== 'POST') return fail(405, 'method_not_allowed', 'Use POST');
+    if (!env.OPENAI_API_KEY) return fail(500, 'not_set_up', 'The relay is missing its OpenAI key');
 
     const text = await req.text();
     if (text.length > MAX_CHARS) return fail(413, 'too_large', 'This conversation is too long. Start a new chat.');

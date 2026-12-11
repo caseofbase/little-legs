@@ -2,7 +2,16 @@
 // refuses requests from a web page that carry a key, so the relay holds the key and the phone holds only
 // a passcode for the relay. One streaming request and a small reader for the server-sent events, so
 // there is no SDK to download. If you fork this, point AI_URL at your own relay.
-export const AI_URL = 'https://reidtravel-ask.reidtravel.workers.dev/v1/responses';
+export const RELAY = 'https://reidtravel-ask.reidtravel.workers.dev';
+export const AI_URL = RELAY + '/v1/responses';
+
+// The trip's booking details (check-in times, seats, notes), kept on the relay behind the same passcode.
+// Throws an Error with .status (401 means the passcode is wrong).
+export async function getDetails({ passcode, fetchFn = fetch }) {
+  const r = await fetchFn(RELAY + '/v1/trip', { headers: { 'X-Passcode': passcode }, cache: 'no-store' });
+  if (!r.ok) throw Object.assign(new Error(`The relay returned ${r.status}`), { status: r.status });
+  return r.json();
+}
 
 // Sends one request and streams it. onEvent sees every event (text deltas, new output items).
 // Resolves with the finished response object; throws an Error with .status/.code on failure.
