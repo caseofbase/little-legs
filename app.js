@@ -40,6 +40,10 @@ const saveSettings = () => S.set('settings', st.s);
 
 let toastT;
 // Clipboard API first; the older select-and-copy route covers browsers that block it.
+// Opens the Cabify app heading to this place. Cabify doesn't document this link (it's the format other
+// apps use), so the button also copies the address in case the app ignores the destination.
+const cabifyUrl = p => p?.lat == null ? 'cabify://' : 'cabify://cabify/journey?json=' +
+  encodeURIComponent(JSON.stringify({ vehicle_type: '', stops: [{ loc: 'current' }, { loc: { latitude: p.lat, longitude: p.lng }, name: p.name }] }));
 async function copyText(s) {
   try { await navigator.clipboard.writeText(s); return true; } catch {}
   try { const a = document.createElement('textarea'); a.value = s; a.readOnly = true; a.style.cssText = 'position:fixed;top:0;opacity:0';
@@ -555,7 +559,7 @@ function cardHTML(p, i, opt = {}) {
     ${rate || p.hours ? `<div class="meta">${[rate, p.hours ? `<span class="${p.hours.cls}">${esc(p.hours.text)}</span>` : ''].filter(Boolean).join(' · ')}</div>` : ''}
     ${tags.length ? `<div class="tags">${tags.map(t => t.startsWith('<') ? t : `<span class="tag">${t}</span>`).join('')}</div>` : ''}
     <div class="acts"><a class="go" href="${esc(dirUrl(p))}" target="_blank" rel="noopener">Directions</a>
-      <button data-cabify="${esc(p.id)}" aria-label="Copy the address for Cabify">Cabify</button>
+      <a href="${esc(cabifyUrl(p))}" data-cabify="${esc(p.id)}" aria-label="Open Cabify to ${esc(p.name)} (also copies the address)">Cabify</a>
       <button data-save="${esc(p.id)}" class="${saved ? 'saved' : ''}">${saved ? 'Saved' : 'Save'}</button>
       ${st.s.claudeKey && opt.ask !== false ? `<button data-askp="${esc(p.id)}">Ask</button>` : ''}</div>
     ${photo && p.photoBy ? `<div class="small muted" style="margin-top:6px">Photo: ${esc(p.photoBy)}</div>` : ''}</div></article>`;
@@ -1121,7 +1125,7 @@ async function goStop(q, label) {
   catch (e) { toast(e.message === 'NOKEY' ? 'Add your Google Maps key first' : e.message); }
 }
 document.addEventListener('click', async e => {
-  const b = e.target.closest('button, [data-tt]'); if (!b) return;
+  const b = e.target.closest('button, [data-tt], a[data-cabify]'); if (!b) return;
   const d = b.dataset;
   if (d.v) show(d.v);
   else if (d.cat) { st.cat = st.cat === d.cat ? null : d.cat; st.query = ''; $('#qIn').value = ''; renderNear(); runSearch(); if (st.cat) toResults(); }
@@ -1130,10 +1134,10 @@ document.addEventListener('click', async e => {
   else if (d.save) toggleSave(d.save);
   else if (d.askp) { const p = placeCache.get(d.askp) || st.saved.find(s => s.id === d.askp); show('ask'); $('#askIn').value = `Is ${p?.name || 'this place'} a good idea for us right now? Anything to know with a toddler?`; $('#askIn').focus(); }
   else if (d.cabify) {
-    // Cabify has no link that opens a ride with the destination filled in, so copy the address to paste there.
+    // The link itself opens Cabify; copy the address too, in case Cabify doesn't fill in the destination.
     const p = placeCache.get(d.cabify) || st.saved.find(s => s.id === d.cabify), t = p ? [p.name, p.addr].filter(Boolean).join(', ') : '';
-    if (t && await copyText(t)) toast(`Address copied${p?.km != null ? ` (about ${driveMin(p.km)} min by car)` : ''}. Open Cabify and paste it as your destination.`);
-    else toast(t || 'Couldn’t copy the address');
+    if (t && await copyText(t)) toast(`Opening Cabify${p?.km != null ? ` (about ${driveMin(p.km)} min by car)` : ''}. The address is copied too, if you need to paste it.`);
+    else toast('Opening Cabify');
   }
   else if (d.sug) sendAsk(d.sug);
   else if (d.goto) show(d.goto);
