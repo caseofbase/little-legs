@@ -538,18 +538,18 @@ function renderUpNext() {
 function renderHints() {
   const w = st.weather, rain = w && w.rain6 >= 50;
   $$('#cats .cat').forEach(b => { const c = CATS.find(x => x.id === b.dataset.cat); b.classList.toggle('hi', !!(rain && c?.indoor)); });
-  $('#rainHint').innerHTML = rain ? `<p class="hint rain">Rain is likely in the next few hours (${esc(w.rain6)}%). Indoor ideas are outlined in orange.</p>` : '';
+  $('#rainHint').innerHTML = rain ? `<p class="hint rain">Rain is likely in the next few hours (${esc(w.rain6)}%). Indoor ideas are outlined in coral.</p>` : '';
 }
 function renderResults() {
   const head = $('#rhead'), box = $('#results'), cat = CATS.find(c => c.id === st.cat), mapEl = $('#map');
   const title = st.query ? `“${st.query}”` : cat?.label;
-  if (!title) { head.innerHTML = ''; mapEl.classList.remove('on'); box.innerHTML = st.center ? '' : `<div class="empty"><h3>Where are you?</h3>Tap the orange location button, pick a stop from your trip, or type an address.</div>`; return; }
+  if (!title) { head.innerHTML = ''; mapEl.classList.remove('on'); box.innerHTML = st.center ? '' : `<div class="empty"><h3>Where are you?</h3>Tap the yellow location button, pick a stop from your trip, or type an address.</div>`; return; }
   const n = st.results.length;
   head.innerHTML = `<div class="rhead"><div><h2>${esc(title)}</h2><div class="small muted">${st.center ? `near ${esc(st.center.label)}` : ''}${!st.loading && n ? ` · ${n} found` : ''}</div></div>
     <div class="seg" style="flex:none"><button data-mode="list" class="${st.mode === 'list' ? 'on' : ''}">List</button><button data-mode="map" class="${st.mode === 'map' ? 'on' : ''}">Map</button></div></div>`;
   mapEl.classList.toggle('on', st.mode === 'map' && !!mapsKey() && !!st.center);
   if (!mapsKey()) { box.innerHTML = `<div class="empty"><h3>Add your Google Maps key</h3>Places search needs a key. It takes about 5 minutes. <button class="btn" data-goto="setup" style="margin-top:10px">Open Setup</button></div>`; return; }
-  if (!st.center) { box.innerHTML = `<div class="empty"><h3>Where are you?</h3>Tap the orange location button, or pick a stop from your trip above.</div>`; return; }
+  if (!st.center) { box.innerHTML = `<div class="empty"><h3>Where are you?</h3>Tap the yellow location button, or pick a stop from your trip above.</div>`; return; }
   if (st.loading) { box.innerHTML = `<p class="muted"><span class="spin"></span> Looking around…</p>`; return; }
   if (st.err) { box.innerHTML = `<div class="empty"><h3>That didn’t work</h3>${esc(st.err)}</div>`; return; }
   box.innerHTML = n ? `<div class="list">${st.results.map((p, i) => cardHTML(p, i)).join('')}</div><p class="attr">Places, ratings and photos from Google Maps. Times are rough guides from distance: walking at toddler pace, car and transit in city traffic.</p>`
