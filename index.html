@@ -156,6 +156,11 @@ main{padding:16px max(16px,env(safe-area-inset-left)) calc(96px + env(safe-area-
 .snear li{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px;font-size:14px}
 .snear li a{font-weight:600}.snear li span{font-size:13px;color:var(--sub)}
 .snear li .when{font:700 12px/1.4 var(--mono);color:var(--coralink)}
+.snear.here{margin:0 0 14px}
+.snear.here .chip{margin-top:10px}
+.pin.hot{background:var(--yellow);color:var(--black)}
+.tag.mine{background:var(--yellow);color:var(--black);font-weight:600}
+.lgrp{grid-column:1/-1;font:700 11px/1.4 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--blue2);margin-top:4px}
 .it .tl{margin-top:4px;font-size:14px;line-height:1.45}
 .it .tl b{display:inline-block;min-width:76px;font:700 11px/1.4 var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--blue2)}
 .pc .when{font:700 12px/1.4 var(--mono);color:var(--coralink);margin-top:6px}
@@ -300,6 +305,7 @@ header :focus-visible,.tkbar :focus-visible{outline-color:var(--yellow)}
 <main class="wrap">
  <section class="view on" id="v-near" aria-label="Nearby">
   <div id="upNext"></div>
+  <div id="sHere"></div>
   <div id="rainHint"></div>
   <div class="cats" id="cats"></div>
   <form class="search" id="qForm"><input id="qIn" type="search" placeholder="Or try: Lego, bookstores, churros…" enterkeyhint="search"><button class="btn">Find</button></form>

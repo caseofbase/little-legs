@@ -530,7 +530,17 @@ function renderNear() {
   $$('#cats .cat').forEach(b => b.classList.toggle('on', b.dataset.cat === st.cat));
   $$('#rangeSeg button').forEach(b => b.classList.toggle('on', b.dataset.r === st.range));
   $('#openNow').checked = st.openNow;
-  renderUpNext(); renderHints(); renderResults();
+  renderUpNext(); renderSavedHere(); renderHints(); renderResults();
+}
+// Nearby opens with the list's places close to where you are, nearest first, so a close one is easy to go to.
+function renderSavedHere() {
+  const el = $('#sHere'), c = st.center; if (!el) return;
+  locateSaved();
+  const pts = c ? nearSaved(c) : [], who = c?.kind === 'me' ? 'you' : c?.label, soon = pts.filter(x => x.min <= SOON_MIN);
+  if (!pts.length) { el.innerHTML = ''; return; }
+  el.innerHTML = `<div class="snear here">${soon.length ? `<div class="sk">${esc(listName())} · within a ${SOON_MIN}-min walk of ${esc(who)}</div><ul>${soon.slice(0, 5).map(snearLi).join('')}</ul>${soon.length > 5 ? `<p>And ${soon.length - 5} more.</p>` : ''}`
+    : `<p>Nothing on your list within a ${SOON_MIN}-min walk of ${esc(who)}. Closest: ${esc(pts[0].p.name)}, ${esc(awayText(pts[0].km))}.</p>`}
+    <button class="chip" data-tdmap>${soon.length ? 'See them on the map' : 'See your list on the map'}</button></div>`;
 }
 function renderUpNext() {
   const now = new Date(), nm = now.getHours() * 60 + now.getMinutes();
@@ -563,10 +573,10 @@ function renderResults() {
   if (st.mode === 'map') drawMap();
 }
 function cardHTML(p, i, opt = {}) {
-  const saved = st.saved.some(s => s.id === p.id);
-  const dist = p.km != null ? `${fmtDist(p.km)} · ${tripTime(p.km)}` : '';
+  const saved = isSaved(p.id);
+  const dist = p.km == null ? '' : opt.todo ? (p.km > TOWN_KM ? awayText(p.km) : `${fmtDist(p.km)} · ${awayText(p.km)}`) : `${fmtDist(p.km)} · ${tripTime(p.km)}`;
   const rate = p.rating ? `★ ${Number(p.rating).toFixed(1)}${p.n ? ` (${Number(p.n).toLocaleString()})` : ''}` : '';
-  const tags = [p.fav && `<span class="tag fav">${esc(p.fav)}</span>`, p.kids && 'Good for kids', p.wc && 'Restroom', p.kmenu && 'Kids menu', p.step && 'Step-free entrance'].filter(Boolean);
+  const tags = [saved && !opt.todo && '<span class="tag mine">On your list</span>', p.fav && `<span class="tag fav">${esc(p.fav)}</span>`, p.kids && 'Good for kids', p.wc && 'Restroom', p.kmenu && 'Kids menu', p.step && 'Step-free entrance'].filter(Boolean);
   return `<article class="pc" id="pc-${esc(p.id)}">
     <div><h3>${i != null ? `${i + 1}. ` : ''}${esc(p.name)}</h3>
     <div class="meta">${[esc(p.type), dist].filter(Boolean).join(' · ')}</div>
@@ -591,7 +601,8 @@ async function runSearch() {
     if (seq !== searchSeq) return;
     const m = new Map(); lists.flat().forEach(p => m.has(p.id) || m.set(p.id, p));
     const R = RANGES[st.range], fav = !st.query && cat?.favor, favIds = new Set(fav ? (lists[qs.indexOf(fav.q)] || []).map(p => p.id) : []);
-    const boost = fav && (!fav.rainOnly || st.weather?.rain6 >= 50), rank = p => (p.km ?? 99) * (boost && favIds.has(p.id) ? 0.5 : 1);
+    // Places already on the list come first; then organic shops (and the like) rank as if half as far.
+    const boost = fav && (!fav.rainOnly || st.weather?.rain6 >= 50), rank = p => (isSaved(p.id) ? -1e3 : 0) + (p.km ?? 99) * (boost && favIds.has(p.id) ? 0.5 : 1);
     st.results = [...m.values()].filter(p => !R.restrict || p.km == null || p.km <= R.m / 1000 * 1.45)
       .map(p => favIds.has(p.id) ? { ...p, fav: fav.tag } : p).sort((a, b) => rank(a) - rank(b));
   } catch (e) { if (seq !== searchSeq) return; st.results = []; st.err = e.message === 'NOKEY' ? null : (e.message || 'Search failed'); }
@@ -608,7 +619,7 @@ async function drawMap() {
     markers.push(new AdvancedMarkerElement({ map, position: st.center, content: me, title: st.center.label })); b.extend(st.center);
     st.results.forEach((p, i) => {
       if (p.lat == null) return;
-      const d = document.createElement('div'); d.className = 'pin'; d.textContent = i + 1;
+      const d = document.createElement('div'); d.className = isSaved(p.id) ? 'pin hot' : 'pin'; d.textContent = i + 1;
       const mk = new AdvancedMarkerElement({ map, position: { lat: p.lat, lng: p.lng }, content: d, title: p.name });
       mk.addListener('click', () => document.getElementById('pc-' + p.id)?.scrollIntoView({ behavior: 'smooth', block: 'center' }));
       markers.push(mk); b.extend({ lat: p.lat, lng: p.lng });
@@ -617,15 +628,14 @@ async function drawMap() {
   } catch (e) { toast(e.message === 'NOKEY' ? 'Add your Google Maps key in Setup' : e.message); }
 }
 function toggleSave(id) {
-  const p = placeCache.get(id) || st.saved.find(s => s.id === id); if (!p) return;
-  const i = st.saved.findIndex(s => s.id === id);
+  const i = st.saved.findIndex(s => s.id === id || s.gid === id), p = placeCache.get(id) || st.saved[i]; if (!p) return;
   const marks = q => [q.id, ...namesOf(q).map(k => 'n:' + k)], G = goneSet();
   if (i >= 0) { const [r] = st.saved.splice(i, 1); marks(r).forEach(m => G.add(m)); }
   else { st.saved.unshift({ id: p.id, name: p.name, type: p.type, addr: p.addr, lat: p.lat, lng: p.lng, url: p.url, at: Date.now() }); marks(p).forEach(m => G.delete(m)); }
   S.set('saved', st.saved); S.set('savedGone', [...G]);
   $$(`[data-save="${CSS.escape(id)}"]`).forEach(b => { b.classList.toggle('saved', i < 0); b.textContent = i < 0 ? 'Saved' : 'Save'; });
   toast(i < 0 ? `Added to ${listName()}` : `Removed from ${listName()}`);
-  if (st.view === 'trip') renderTrip();
+  if (st.view === 'trip') renderTrip(); else renderSavedHere();
 }
 
 // Hotels from the booking details. Each night's hotel is home base, and the day you arrive or leave shows
@@ -714,9 +724,10 @@ async function locateSaved() {
     locBusy.delete(p.id);
   }
   S.set('saved', st.saved);
-  if (st.view === 'trip') renderTrip();
+  if (st.view === 'trip') renderTrip(); else if (st.view === 'near') renderSavedHere();
 }
-// The list on a map: numbered pins that match the cards. It opens on the city you're in (or tonight's hotel).
+// The list on a map: numbered pins that match the cards, nearest first. It opens on what's within a 30-minute
+// walk of you (or tonight's hotel), in yellow; with nothing that close, on the city you're in.
 let tdMap, tdEl, tdMarks = [];
 async function drawTodoMap() {
   const slot = $('#tdslot'); if (!slot) return;
@@ -726,22 +737,22 @@ async function drawTodoMap() {
   try {
     const maps = await gmaps(), { Map } = await maps.importLibrary('maps'), { AdvancedMarkerElement } = await maps.importLibrary('marker');
     if (!tdEl.isConnected) return; // the list re-rendered meanwhile; that render draws the map (one made off the page stays blank)
-    const hb = (b => b.night || b.leave)(baseFor(dkey(new Date()))), ref = st.center || (hb && posFor(hb.where || hb.name));
-    const pts = st.saved.map((p, i) => ({ p, i })).filter(x => x.p.lat != null), c0 = ref || pts[0]?.p;
+    const { ref, list } = todoList(), pts = list.map((p, i) => ({ p, i })).filter(x => x.p.lat != null), c0 = ref || pts[0]?.p;
     if (!c0) { tdEl.innerHTML = '<p class="muted" style="padding:16px">None of these are on the map yet.</p>'; return; }
     if (!tdMap) tdEl.innerHTML = '';
     tdMap ||= new Map(tdEl, { center: { lat: c0.lat, lng: c0.lng }, zoom: 13, mapId: 'DEMO_MAP_ID', disableDefaultUI: true, zoomControl: true, clickableIcons: false, gestureHandling: 'greedy' });
     tdMarks.forEach(m => { m.map = null; }); tdMarks = [];
+    const town = ref ? pts.filter(x => x.p.km <= TOWN_KM) : [], soon = town.filter(x => walkMin(x.p.km) <= SOON_MIN);
     for (const { p, i } of pts) {
-      const d = document.createElement('div'); d.className = 'pin'; d.textContent = i + 1;
+      const d = document.createElement('div'); d.className = soon.some(x => x.p === p) ? 'pin hot' : 'pin'; d.textContent = i + 1;
       const mk = new AdvancedMarkerElement({ map: tdMap, position: { lat: p.lat, lng: p.lng }, content: d, title: p.name });
       mk.addListener('click', () => document.getElementById('pc-' + p.id)?.scrollIntoView({ behavior: 'smooth', block: 'center' }));
       tdMarks.push(mk);
     }
-    const close = ref ? pts.filter(x => hav(ref, x.p) <= 25) : [], show = close.length ? close : pts, b = new maps.LatLngBounds();
+    const show = soon.length ? soon : town.length ? town : pts, b = new maps.LatLngBounds();
     // You (or tonight's hotel) as a dot, when the map opens around you: not when every pin is in another city.
-    if (close.length) { const me = document.createElement('div'); me.className = 'me'; tdMarks.push(new AdvancedMarkerElement({ map: tdMap, position: { lat: ref.lat, lng: ref.lng }, content: me, title: st.center?.label || hb?.name })); }
-    show.forEach(x => b.extend({ lat: x.p.lat, lng: x.p.lng })); if (ref && close.length) b.extend({ lat: ref.lat, lng: ref.lng });
+    if (town.length) { const me = document.createElement('div'); me.className = 'me'; tdMarks.push(new AdvancedMarkerElement({ map: tdMap, position: { lat: ref.lat, lng: ref.lng }, content: me, title: ref.label === 'you' ? 'You' : ref.label })); }
+    show.forEach(x => b.extend({ lat: x.p.lat, lng: x.p.lng })); if (town.length) b.extend({ lat: ref.lat, lng: ref.lng });
     if (show.length > 1) tdMap.fitBounds(b, 40); else if (show.length) { tdMap.setCenter({ lat: show[0].p.lat, lng: show[0].p.lng }); tdMap.setZoom(15); }
   } catch (e) { toast(e.message === 'NOKEY' ? 'Add your Google Maps key in Setup' : e.message); }
 }
@@ -803,7 +814,25 @@ function posFor(q) {
   const s = stays().find(x => x.lat != null && (same(x.where) || same(x.name))); // a plan row for the hotel, its name maybe cut short
   return s ? { lat: s.lat, lng: s.lng } : S.get('geo', {})[q] || null;
 }
-const nearSaved = pos => st.saved.filter(p => p.lat != null).map(p => ({ p, km: hav(pos, p) })).map(x => ({ ...x, min: walkMin(x.km) })).sort((a, b) => a.min - b.min);
+const nearSaved = pos => st.saved.filter(p => p.lat != null).map(p => ({ p, km: hav(pos, p) })).map(x => ({ ...x, min: walkMin(x.km) })).sort((a, b) => a.km - b.km);
+// "Close-ish" for the list: a 30-minute walk at toddler pace. Those come first wherever the list shows.
+const SOON_MIN = 30, TOWN_KM = 25;
+// How far a place on the list is: a walk when it's close-ish, otherwise as in Nearby; in another city, just the distance.
+const awayText = km => km > TOWN_KM ? `${fmtDist(km)} away` : walkMin(km) <= SOON_MIN ? `${walkMin(km)} min walk` : tripTime(km);
+const isSaved = id => st.saved.some(s => s.id === id || s.gid === id); // a sheet row found on Google Maps keeps its place id as gid
+// Where the list measures from: you (or the spot picked in Nearby), else tonight's hotel.
+function listRef() {
+  if (st.center) return { lat: st.center.lat, lng: st.center.lng, label: st.center.kind === 'me' ? 'you' : st.center.label };
+  const hb = (b => b.night || b.leave)(baseFor(dkey(new Date()))), pos = hb && posFor(hb.where || hb.name);
+  return pos ? { ...pos, label: hb.name } : null;
+}
+// The list nearest first when there's a place to measure from. Places not on the map yet keep their order, last.
+function todoList() {
+  const ref = listRef(), list = st.saved.map(p => ({ ...p, km: ref && p.lat != null ? hav(ref, p) : null }));
+  if (ref) list.sort((a, b) => (a.km ?? 1e9) - (b.km ?? 1e9));
+  return { ref, list };
+}
+const snearLi = ({ p, km, min }) => `<li><a href="${esc(dirUrl({ ...p, km }))}" target="_blank" rel="noopener">${esc(p.name)}</a><span>${min} min walk${p.type ? ' · ' + esc(p.type) : ''}</span>${p.when ? `<span class="when">${esc(p.when)}</span>` : ''}</li>`;
 // Open state is per day and place: the same hotel shows on several days, and a tap opens only the one tapped.
 function snearBtn(q, k = '') {
   const id = `${k}|${q}`, pos = posFor(q), n = pos && st.saved.length ? nearSaved(pos).filter(x => x.min <= NEAR_MIN).length : null;
@@ -817,8 +846,7 @@ function snearPanel(q, k = '') {
   if (!st.saved.length) return box('<p>Your saved list is empty. Tap Save on a place to keep it there.</p>');
   const all = nearSaved(pos), near = all.filter(x => x.min <= NEAR_MIN);
   if (!near.length) return box(`<p>Nothing on your saved list within a ${NEAR_MIN}-minute walk.${all[0] ? ` Closest: ${esc(all[0].p.name)}, ${all[0].min} min walk.` : ''}</p>`);
-  return box(`<div class="sk">Saved, within a ${NEAR_MIN}-minute walk</div><ul>${near.map(({ p, km, min }) =>
-    `<li><a href="${esc(dirUrl({ ...p, km }))}" target="_blank" rel="noopener">${esc(p.name)}</a><span>${min} min walk${p.type ? ' · ' + esc(p.type) : ''}</span>${p.when ? `<span class="when">${esc(p.when)}</span>` : ''}</li>`).join('')}</ul>`);
+  return box(`<div class="sk">Saved, within a ${NEAR_MIN}-minute walk</div><ul>${near.map(snearLi).join('')}</ul>`);
 }
 async function locateStop(q) {
   if (posFor(q) || snearBusy.has(q) || snearErr[q]) return;
@@ -928,12 +956,19 @@ function itemHTML(i, past, near = true, k = '') {
 function savedHTML(full) {
   if (!st.saved.length) return full ? '<p class="muted" style="margin-top:14px">Tap Save on any place in Nearby to add it here.</p>' : '';
   locateSaved();
-  const list = st.saved.map(p => ({ ...p, km: st.center && p.lat != null ? hav(st.center, p) : null }));
+  const { ref, list } = todoList();
   if (!full) return `<h2 style="margin:22px 0 10px">${esc(listName())}</h2><div class="list" style="margin-top:10px">${list.map(p => cardHTML(p, null, { todo: true })).join('')}</div>`;
-  const off = list.filter(p => p.lat == null).length, m = st.tdMode === 'map';
-  return `<div class="rhead"><div class="small muted">${list.length} place${list.length > 1 ? 's' : ''}${off ? ` · ${off} not on the map yet` : ''}. Save more in Nearby.</div>
+  const off = list.filter(p => p.lat == null).length, m = st.tdMode === 'map', soon = list.filter(p => p.km != null && walkMin(p.km) <= SOON_MIN).length;
+  const head = ref ? `${list.length} place${list.length > 1 ? 's' : ''}, nearest to ${esc(ref.label)} first · ${soon || 'none'} within a ${SOON_MIN}-min walk` : `${list.length} place${list.length > 1 ? 's' : ''}`;
+  // With a place to measure from, the list falls into groups: close-ish, farther, in another city, not on the map yet.
+  const n = list.length, far = ref ? list.findIndex(p => p.km != null && p.km > TOWN_KM) : -1, unk = ref ? list.findIndex(p => p.km == null) : -1, cut = {};
+  if (ref && soon && soon < n) { cut[0] = `Within a ${SOON_MIN}-min walk`; if (soon !== far && soon !== unk) cut[soon] = 'Farther'; }
+  if (far > 0) cut[far] = 'In another city';
+  if (unk > 0) cut[unk] = 'Not on the map yet';
+  const grp = i => cut[i] ? `<div class="lgrp">${esc(cut[i])}</div>` : '';
+  return `<div class="rhead"><div class="small muted">${head}${off ? ` · ${off} not on the map yet` : ''}. ${ref ? '' : 'Pick where you are in Nearby to see the closest first. '}Save more in Nearby.</div>
     <div class="seg" style="flex:none"><button data-tdmode="list" class="${m ? '' : 'on'}">List</button><button data-tdmode="map" class="${m ? 'on' : ''}">Map</button></div></div>
-    ${m ? '<div id="tdslot"></div>' : ''}<div class="list">${list.map((p, i) => cardHTML(p, m ? i : null, { todo: true })).join('')}</div>`;
+    ${m ? '<div id="tdslot"></div>' : ''}<div class="list">${list.map((p, i) => grp(i) + cardHTML(p, m ? i : null, { todo: true })).join('')}</div>`;
 }
 
 /* ---------- Ask: the travel agent ---------- */
@@ -1428,6 +1463,7 @@ document.addEventListener('click', async e => {
   else if (d.mode) { st.mode = d.mode; renderResults(); }
   else if (d.save) { if (d.arm !== undefined && !b.dataset.armed) { b.dataset.armed = '1'; b.textContent = 'Tap again to remove'; return; } toggleSave(d.save); }
   else if (d.tdmode) { st.tdMode = d.tdmode; renderTrip(); }
+  else if ('tdmap' in d) { st.tripTab = '__saved'; st.tdMode = 'map'; show('trip'); }
   else if (d.askp) { const p = placeCache.get(d.askp) || st.saved.find(s => s.id === d.askp); show('ask'); $('#askIn').value = `Is ${p?.name || 'this place'} a good idea for us right now? Anything to know with a toddler?`; $('#askIn').focus(); }
   else if (d.cabify) {
     // The link itself opens Cabify; copy the address too, in case Cabify doesn't fill in the destination.
