@@ -573,7 +573,7 @@ function renderResults() {
   if (st.mode === 'map') drawMap();
 }
 function cardHTML(p, i, opt = {}) {
-  const saved = isSaved(p.id);
+  const saved = opt.todo || isSaved(p);
   const dist = p.km == null ? '' : opt.todo ? (p.km > TOWN_KM ? awayText(p.km) : `${fmtDist(p.km)} · ${awayText(p.km)}`) : `${fmtDist(p.km)} · ${tripTime(p.km)}`;
   const rate = p.rating ? `★ ${Number(p.rating).toFixed(1)}${p.n ? ` (${Number(p.n).toLocaleString()})` : ''}` : '';
   const tags = [saved && !opt.todo && '<span class="tag mine">On your list</span>', p.fav && `<span class="tag fav">${esc(p.fav)}</span>`, p.kids && 'Good for kids', p.wc && 'Restroom', p.kmenu && 'Kids menu', p.step && 'Step-free entrance'].filter(Boolean);
@@ -602,9 +602,11 @@ async function runSearch() {
     const m = new Map(); lists.flat().forEach(p => m.has(p.id) || m.set(p.id, p));
     const R = RANGES[st.range], fav = !st.query && cat?.favor, favIds = new Set(fav ? (lists[qs.indexOf(fav.q)] || []).map(p => p.id) : []);
     // Places already on the list come first; then organic shops (and the like) rank as if half as far.
-    const boost = fav && (!fav.rainOnly || st.weather?.rain6 >= 50), rank = p => (isSaved(p.id) ? -1e3 : 0) + (p.km ?? 99) * (boost && favIds.has(p.id) ? 0.5 : 1);
+    const boost = fav && (!fav.rainOnly || st.weather?.rain6 >= 50), rank = p => (isSaved(p) ? -1e3 : 0) + (p.km ?? 99) * (boost && favIds.has(p.id) ? 0.5 : 1);
     st.results = [...m.values()].filter(p => !R.restrict || p.km == null || p.km <= R.m / 1000 * 1.45)
       .map(p => favIds.has(p.id) ? { ...p, fav: fav.tag } : p).sort((a, b) => rank(a) - rank(b));
+    let got = false; st.results.forEach(p => { const s = savedOf(p); if (s && !s.gid && s.id !== p.id) { s.gid = p.id; got = true; } }); // directions then use the exact place
+    if (got) S.set('saved', st.saved);
   } catch (e) { if (seq !== searchSeq) return; st.results = []; st.err = e.message === 'NOKEY' ? null : (e.message || 'Search failed'); }
   st.loading = false; renderResults();
 }
@@ -619,7 +621,7 @@ async function drawMap() {
     markers.push(new AdvancedMarkerElement({ map, position: st.center, content: me, title: st.center.label })); b.extend(st.center);
     st.results.forEach((p, i) => {
       if (p.lat == null) return;
-      const d = document.createElement('div'); d.className = isSaved(p.id) ? 'pin hot' : 'pin'; d.textContent = i + 1;
+      const d = document.createElement('div'); d.className = isSaved(p) ? 'pin hot' : 'pin'; d.textContent = i + 1;
       const mk = new AdvancedMarkerElement({ map, position: { lat: p.lat, lng: p.lng }, content: d, title: p.name });
       mk.addListener('click', () => document.getElementById('pc-' + p.id)?.scrollIntoView({ behavior: 'smooth', block: 'center' }));
       markers.push(mk); b.extend({ lat: p.lat, lng: p.lng });
@@ -628,7 +630,7 @@ async function drawMap() {
   } catch (e) { toast(e.message === 'NOKEY' ? 'Add your Google Maps key in Setup' : e.message); }
 }
 function toggleSave(id) {
-  const i = st.saved.findIndex(s => s.id === id || s.gid === id), p = placeCache.get(id) || st.saved[i]; if (!p) return;
+  const c = placeCache.get(id), hit = st.saved.find(s => s.id === id) || savedOf(c), i = st.saved.indexOf(hit), p = c || hit; if (!p) return;
   const marks = q => [q.id, ...namesOf(q).map(k => 'n:' + k)], G = goneSet();
   if (i >= 0) { const [r] = st.saved.splice(i, 1); marks(r).forEach(m => G.add(m)); }
   else { st.saved.unshift({ id: p.id, name: p.name, type: p.type, addr: p.addr, lat: p.lat, lng: p.lng, url: p.url, at: Date.now() }); marks(p).forEach(m => G.delete(m)); }
@@ -819,7 +821,11 @@ const nearSaved = pos => st.saved.filter(p => p.lat != null).map(p => ({ p, km: 
 const SOON_MIN = 30, TOWN_KM = 25;
 // How far a place on the list is: a walk when it's close-ish, otherwise as in Nearby; in another city, just the distance.
 const awayText = km => km > TOWN_KM ? `${fmtDist(km)} away` : walkMin(km) <= SOON_MIN ? `${walkMin(km)} min walk` : tripTime(km);
-const isSaved = id => st.saved.some(s => s.id === id || s.gid === id); // a sheet row found on Google Maps keeps its place id as gid
+// The list's entry for a Google Maps place: the same place id (a sheet row found on the map keeps it as gid), or the
+// same name within 250 m, since picks from the booking details and rows from the sheet have ids of their own.
+const savedOf = p => p && st.saved.find(s => s.id === p.id || s.gid === p.id
+  || (s.lat != null && p.lat != null && hav(s, p) < 0.25 && namesOf(s).some(a => namesOf(p).some(b => sameThing(a, b)))));
+const isSaved = p => !!savedOf(p);
 // Where the list measures from: you (or the spot picked in Nearby), else tonight's hotel.
 function listRef() {
   if (st.center) return { lat: st.center.lat, lng: st.center.lng, label: st.center.kind === 'me' ? 'you' : st.center.label };
