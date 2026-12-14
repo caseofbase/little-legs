@@ -6,6 +6,7 @@ A private travel helper for your phone, built for travelling with a toddler.
 - **To do**: one list of places to go, not by day. A tab named like "To do" (or "Ideas", "Wish list") in your spreadsheet and the places you save in Nearby are the same list, shown where that tab was. The list is nearest first, measured from where you are (or the spot picked in Nearby, or tonight's hotel), with the places within a 30-minute toddler walk as a group at the top, then farther ones, then other cities. Each place has directions, Cabify, its Google Maps page and Remove; **Map** shows them all as numbered pins, opening on the close ones (in yellow) around you. Nearby starts with the list's places within a 30-minute walk of where you are, and a search puts places already on the list first, tagged and with yellow pins. Rows from the sheet are looked up on Google Maps once, so they get pins and walk times. A place you remove stays removed; a row deleted from the sheet leaves the list at the next import or sync.
 - **Nearby**: one tap for playgrounds (indoor and outdoor; indoor ones are tagged and come first when rain is likely), museums, zoos and aquariums, libraries, coffee and treats (specialty coffee, churros, gelato, tiramisu), Christmas (markets, nativity scenes, ice rinks), vinyl and vintage (record stores, vintage clothes), and pharmacies and groceries (organic shops tagged and ranked higher). Pick how far: a 10 minute walk, a 10 minute drive, 20 minutes on transit, or anywhere. Each place shows a rough time for that choice, open/closing-soon, and Google's kid-friendly, restroom and step-free flags. **Cabify** opens the Cabify app heading to that place and copies the address too, in case Cabify doesn't fill in the destination (Cabify doesn't document a link for this, so the app uses the one other apps use). When rain is coming it highlights indoor options. Search from where you are, a stop on today's plan, or any address.
 - **Tickets**: boarding passes, train and museum tickets and booking PDFs, kept on the phone and readable with no signal. Each PDF is turned into page pictures when you add it, so QR codes open instantly at the gate. The app guesses each ticket's day from the text, and the Trip view shows a Tickets button on those days. The screen stays on while a ticket is open.
+- **Backup**: Setup → Back up this phone makes one file with the trip, the to-do list, settings and tickets, to save in Files or iCloud Drive or AirDrop to another phone, where Restore loads it. The passcode, booking details and chats are left out; the details come back once the passcode is in. The app also asks the phone to keep its storage instead of clearing it when space runs low.
 - **Ask**: a personal travel agent (OpenAI). It knows your plan, where you are and the weather, searches Google Maps for real places, and searches the web for events ("toddler events this weekend near the hotel"). It also knows the family's interests for this trip (the `INTERESTS` list in `app.js`): it ranks picks by them, helps with Spanish phrases and translation, and checks that metro and train stations have elevators before suggesting them for the stroller.
 
 Made for a phone first. On a tablet the column widens and results run two across; on a laptop or iPad in landscape the tabs move to a rail on the left and Map shows the map beside the list.
@@ -85,7 +86,18 @@ Web searches cost about a cent each and are most of the bill; a typical question
 - Google Maps doesn't list events. For those, use Ask, which can search the web.
 - Keys typed in Setup sit in the phone's app storage. Anyone who can unlock your phone and open the app could read them, so keep the spend limit and budget alert on.
 - Trip view, saved places and tickets work offline. Searching, Ask and adding a PDF ticket need a connection.
-- Add tickets inside the installed app (not in Safari), since on iPhone the two keep separate storage. Keep the originals in your email or Files too: if the phone runs very low on space, the system can clear a web app's storage.
+- Add tickets inside the installed app (not in Safari), since on iPhone the two keep separate storage. Keep the originals in your email or Files too, and make a backup in Setup: if the phone runs very low on space, the system can clear a web app's storage, and removing the Home Screen icon deletes it.
+
+## Releasing and rolling back
+
+Every push to `main` publishes the site. The Deploy workflow first checks that `app.js`, `openai.js`, `sw.js` and the manifest parse, and publishes nothing if one doesn't. Bump the version in `sw.js` (`reidtravel-vNN`) with every release so phones pick it up; they get it on the next launch after it's published.
+
+Each release that has been checked on the live site gets a tag (`v31`, …). To go back to the last good one, revert everything after its tag and push:
+
+```bash
+git revert --no-edit v31..HEAD
+git push origin main
+```
 
 ## Files
 

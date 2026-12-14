@@ -1237,6 +1237,39 @@ const tkUrl = b => { const u = URL.createObjectURL(b); tix.urls.push(u); return 
 const tkFree = () => { tix.urls.forEach(u => URL.revokeObjectURL(u)); tix.urls = []; };
 const refreshTkDays = () => DB.all().then(ds => { st.tkDays = new Set(ds.map(d => d.date).filter(Boolean)); }).catch(() => {});
 
+/* ---------- Backup: the trip, the list and the tickets in one file ---------- */
+// Everything lives only on this phone, and removing the app's Home Screen icon deletes it. A backup file keeps a
+// copy (Files, iCloud Drive) and sets up a second phone. The passcode, booking details and chats stay out of it:
+// the details come back from the relay once the passcode is in.
+const BK_KEYS = ['settings', 'trip', 'hiddenTabs', 'saved', 'savedRev', 'savedGone', 'range'];
+const bk = { file: null, busy: false, kept: null }; // kept: whether the phone agreed to keep the app's storage
+const toData = b => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = () => rej(r.error); r.readAsDataURL(b); });
+const fromData = async u => (await fetch(u)).blob();
+async function makeBackup() {
+  const store = {};
+  for (const k of BK_KEYS) { const v = S.get(k); if (v !== undefined) store[k] = v; }
+  if (store.settings) { const { aiPass, mapsKey, ...rest } = store.settings; store.settings = rest; }
+  const tickets = [];
+  for (const d of await DB.all()) tickets.push({ ...d, file: d.file ? await toData(d.file) : null, pages: await Promise.all(d.pages.map(toData)), thumb: d.thumb ? await toData(d.thumb) : null });
+  return new File([JSON.stringify({ app: 'ReidTravel', v: 1, at: new Date().toISOString(), store, tickets })], `ReidTravel backup ${dkey(new Date())}.json`, { type: 'application/json' });
+}
+// Replaces the trip, the list and the settings (keeping this phone's passcode) and adds the tickets. Restoring the
+// same file twice doesn't duplicate tickets: each keeps its id.
+async function restoreBackup(f) {
+  let b; try { b = JSON.parse(await f.text()); } catch { b = null; }
+  if (b?.app !== 'ReidTravel' || !b.store) throw new Error('That isn’t a ReidTravel backup');
+  const n = b.tickets?.length || 0;
+  if (!confirm(`Restore the backup from ${new Date(b.at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}? It replaces the trip, list and settings on this phone and adds ${n} ticket${n === 1 ? '' : 's'}. Your passcode stays as it is.`)) return false;
+  for (const d of b.tickets || []) await DB.put({ ...d, file: d.file ? await fromData(d.file) : null, pages: await Promise.all(d.pages.map(fromData)), thumb: d.thumb ? await fromData(d.thumb) : null });
+  for (const [k, v] of Object.entries(b.store)) if (BK_KEYS.includes(k)) S.set(k, k === 'settings' ? { ...v, aiPass: st.s.aiPass, mapsKey: st.s.mapsKey } : v);
+  return true;
+}
+async function saveBackup() {
+  const f = bk.file; if (!f) return;
+  if (navigator.canShare?.({ files: [f] })) { try { await navigator.share({ files: [f], title: f.name }); } catch {} return; } // Save to Files, AirDrop
+  const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(f), download: f.name }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+}
+
 let pdfjsP = null;
 async function pdfPages(f) {
   const lib = await (pdfjsP ||= import(PDFJS + 'pdf.min.mjs').then(m => { m.GlobalWorkerOptions.workerSrc = PDFJS + 'pdf.worker.min.mjs'; return m; })
@@ -1432,6 +1465,10 @@ function renderSetup() {
    <label class="toggle"><input type="checkbox" data-k="imperial" ${s.imperial ? 'checked' : ''}> Miles and °F</label>
   </div>
 
+  <div class="sec"><h2>Back up this phone</h2>
+   <p class="muted small">Your trip, ${esc(listName())} list and tickets are only on this phone, and removing the app’s Home Screen icon deletes them. A backup is one file with all of them: save it to Files or iCloud Drive, or AirDrop it to another phone and tap Restore there. It holds your booking PDFs, so keep it private. The passcode isn’t in it.${bk.kept === true ? ' This phone has agreed to keep the app’s storage.' : bk.kept === false ? ' This phone may clear the app’s storage when it runs low on space, so keep a backup.' : ''}</p>
+   <div class="btns">${bk.file ? `<button class="btn" id="bkSave">Save the backup (${(bk.file.size / 1048576).toFixed(1)} MB)</button>` : `<button class="btn" id="bkMake"${bk.busy ? ' disabled' : ''}>${bk.busy ? '<span class="spin"></span> Making the backup' : 'Make a backup'}</button>`}
+    <label class="btn alt file">Restore<input type="file" id="bkIn" accept="application/json,.json"></label></div></div>
   <div class="sec priv"><h2>Privacy</h2>
    <ul class="small">
     <li>Your trip, keys, saved places and chats are stored only in this app’s storage on this phone. There is no server and no tracking.${builtInMapsKey ? ' The Google Maps key is the exception: it’s built into the app, like on any website with a map, and Google only accepts it from this site.' : ''}</li>
@@ -1449,7 +1486,7 @@ function renderSetup() {
 
 /* ---------- Events ---------- */
 function show(v) {
-  st.view = v;
+  st.view = v; if (v !== 'setup') bk.file = null; // a backup made earlier would miss later changes
   $$('.view').forEach(x => x.classList.toggle('on', x.id === 'v-' + v));
   $$('nav.tabs button').forEach(b => b.classList.toggle('on', b.dataset.v === v));
   if (v === 'trip') renderTrip(); if (v === 'setup') renderSetup(); if (v === 'near') renderNear(); if (v === 'tickets') renderTickets(); else tkFree();
@@ -1505,6 +1542,8 @@ document.addEventListener('click', async e => {
   else if (b.id === 'newChat') { if (st.busy) askCtrl?.abort(); st.chat = { api: [], view: [], fmt: 'openai' }; S.set('chat', st.chat); renderAsk(); }
   else if (b.id === 'pasteBtn') { try { importTabs([{ name: $('#pasteName').value.trim() || 'Itinerary', rows: parseDelimited($('#pasteIn').value) }], 'Pasted from Google Sheets', null, true); renderSetup(); } catch (er) { toast(er.message); } }
   else if (b.id === 'syncBtn') { b.disabled = true; b.innerHTML = '<span class="spin"></span> Syncing'; try { await liveSync(); } catch (er) { toast(er.message); } renderSetup(); }
+  else if (b.id === 'bkMake') { bk.busy = true; renderSetup(); try { bk.file = await makeBackup(); } catch (er) { toast(er.message || 'Couldn’t make the backup'); } bk.busy = false; renderSetup(); }
+  else if (b.id === 'bkSave') saveBackup();
   else if (b.id === 'wipeBtn') {
     if (!b.dataset.armed) { b.dataset.armed = '1'; b.textContent = 'Tap again to erase trip, keys, chats, saved places and tickets'; return; }
     try { Object.keys(localStorage).filter(k => k.startsWith('ll.')).forEach(k => localStorage.removeItem(k)); } catch {}
@@ -1528,6 +1567,7 @@ document.addEventListener('change', async e => {
   if (d.role) { const tb = st.trip.tabs[+d.tab]; tb.roles[d.role] = +el.value; tb.custom = true; itemsMemo = null; S.set('trip', st.trip); toast('Updated'); return; }
   if (d.hdr) { const tb = st.trip.tabs[+d.hdr]; tb.hdr = +el.value; tb.roles = detectRoles(tb.rows, tb.hdr); tb.custom = true; itemsMemo = null; S.set('trip', st.trip); renderSetup(); return; }
   if (d.prim) { st.trip.primary = d.prim; st.tripTab = d.prim; S.set('trip', st.trip); toast('Updated'); return; }
+  if (el.id === 'bkIn' && el.files[0]) { try { if (await restoreBackup(el.files[0])) { toast('Restored'); setTimeout(() => location.reload(), 700); } } catch (er) { toast(er.message || 'Couldn’t restore that file'); } el.value = ''; return; }
   if (el.id === 'fileIn' && el.files[0]) { try { await importFile(el.files[0]); } catch (er) { toast(er.message || 'Couldn’t read that file'); } renderSetup(); return; }
   if (el.id === 'tkIn' && el.files.length) {
     const files = [...el.files], lbl = el.closest('label'); el.value = '';
@@ -1575,6 +1615,8 @@ mergeTodo();
 show(!mapsKey() && !st.trip ? 'setup' : 'near');
 loadDetails();
 refreshTkDays().then(() => { if (st.view === 'trip') renderTrip(); });
+// Ask the phone to keep the app's storage (trip, list, tickets) rather than clear it when space runs low.
+g(() => navigator.storage.persisted().then(p => p || navigator.storage.persist()).then(v => { bk.kept = v; if (st.view === 'setup') renderSetup(); }).catch(() => {}));
 if (st.center) loadWeather();
 g(() => navigator.permissions.query({ name: 'geolocation' }).then(p => { if (p.state === 'granted') useMyLocation(true); }).catch(() => {}));
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) navigator.serviceWorker.register('sw.js').catch(() => {});

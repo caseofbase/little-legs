@@ -25,6 +25,13 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v7
+      # A file that doesn't parse would break the app on the phone, so it never gets published.
+      - name: Check the code parses
+        run: |
+          for f in app.js openai.js; do cp "$f" "$RUNNER_TEMP/${f%.js}.mjs"; node --check "$RUNNER_TEMP/${f%.js}.mjs"; done
+          node --check sw.js
+          node -e "JSON.parse(require('fs').readFileSync('manifest.webmanifest', 'utf8'))"
+          echo "Code parses."
       - name: Build the site with the Maps key
         env:
           GMAPS_KEY: ${{ secrets.GMAPS_KEY }}
